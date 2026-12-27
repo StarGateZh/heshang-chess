@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-board="wood" data-palette="classic" data-piece-style="cute">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="和尚棋 — 基于 5×5 米字格棋盘的零构建策略转化网页棋游，支持慢动作连环演出、独立配色与三级 AI。" />
+  <title>和尚棋</title>
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 顶部 HUD -->
+    <header class="top-hud">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-text">和尚棋</span>
+      </div>
+
+      <div class="score-bar" aria-live="polite">
+        <div id="pill-p1" class="player-pill active">
+          <span class="player-swatch p1"></span>
+          <span id="name-p1" class="player-name">红方</span>
+          <span id="count-p1" class="player-count">5</span>
+        </div>
+        <span class="turn-vs">VS</span>
+        <div id="pill-p2" class="player-pill">
+          <span class="player-swatch p2"></span>
+          <span id="name-p2" class="player-name">黄方</span>
+          <span id="count-p2" class="player-count">5</span>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-focus" class="icon-btn desktop-only" type="button" title="专注模式 (F)" aria-label="专注模式">⛶</button>
+        <button id="btn-mute" class="icon-btn" type="button" title="静音开关 (M)" aria-label="静音开关">🔊</button>
+        <button id="btn-tutorial-top" class="icon-btn desktop-only" type="button" title="规则图解" aria-label="规则图解">❓</button>
+        <button id="btn-settings-mobile" class="icon-btn mobile-only" type="button" title="设置" aria-label="设置">⚙️</button>
+      </div>
+    </header>
+
+    <!-- 居中超大棋盘舞台 -->
+    <main class="stage">
+      <div id="status-banner" class="status-banner" aria-live="polite">准备开始</div>
+
+      <div id="board-wrapper" class="board-wrapper">
+        <div class="board-inner">
+          <svg id="board-svg" viewBox="0 0 600 600" role="application" aria-label="5乘5米字格棋盘"></svg>
+          <canvas id="fx-canvas" aria-hidden="true"></canvas>
+          <div id="chain-callout" class="chain-callout" aria-hidden="true"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- PC 右侧控制栏 -->
+    <aside class="sidebar" aria-label="游戏控制面板">
+      <section class="panel-card">
+        <div class="panel-title"><span>对局操作</span></div>
+        <div class="action-grid">
+          <button id="btn-undo" class="action-btn" type="button" title="悔棋 (Z)">↩️ 悔棋</button>
+          <button id="btn-hint" class="action-btn" type="button" title="帮我找好棋 (H)">💡 提示</button>
+          <button id="btn-restart" class="action-btn primary" type="button">🔄 重开</button>
+          <button id="btn-tutorial" class="action-btn" type="button">📖 图解</button>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-title"><span>对弈模式与先手</span></div>
+        <div id="mode-group" class="seg-group">
+          <button class="seg-btn" data-mode="pvp" type="button">双人同屏</button>
+          <button class="seg-btn" data-mode="ai" type="button">人机对弈</button>
+        </div>
+        <div id="ai-options">
+          <div class="seg-group cols-3" id="difficulty-group" style="margin-top:6px;">
+            <button class="seg-btn" data-level="easy" type="button">🐻 萌新</button>
+            <button class="seg-btn" data-level="medium" type="button">🦊 机灵</button>
+            <button class="seg-btn" data-level="hard" type="button">🐉 神龙</button>
+          </div>
+          <div class="seg-group" id="side-group" style="margin-top:6px;">
+            <button class="seg-btn" data-human="1" type="button">我先手</button>
+            <button class="seg-btn" data-human="2" type="button">我后手</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-title"><span>演出速度</span></div>
+        <div id="speed-group" class="seg-group cols-3">
+          <button class="seg-btn" data-speed="0.65" type="button">🐢 0.65×</button>
+          <button class="seg-btn" data-speed="1" type="button">🚶 1.0×</button>
+          <button class="seg-btn" data-speed="1.8" type="button">⚡ 1.8×</button>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-title"><span>棋子配色（独立）</span></div>
+        <div id="palette-group" class="palette-row">
+          <button class="palette-chip" data-palette="classic" type="button">
+            <span class="chip-dots">
+              <span class="chip-dot" style="background:#e03a3a"></span>
+              <span class="chip-dot" style="background:#f2b705"></span>
+            </span>
+            <span>红黄经典</span>
+          </button>
+          <button class="palette-chip" data-palette="bw" type="button">
+            <span class="chip-dots">
+              <span class="chip-dot" style="background:#1d2128;border-color:#9aa6ba"></span>
+              <span class="chip-dot" style="background:#f4f2ec"></span>
+            </span>
+            <span>黑白对弈</span>
+          </button>
+          <button class="palette-chip" data-palette="gem" type="button">
+            <span class="chip-dots">
+              <span class="chip-dot" style="background:#1d7ed6"></span>
+              <span class="chip-dot" style="background:#f27c1e"></span>
+            </span>
+            <span>蓝橙宝石</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-title"><span>棋盘主题与风格</span></div>
+        <div id="board-group" class="seg-group">
+          <button class="seg-btn" data-board="forest" type="button">🌲 森林童话</button>
+          <button class="seg-btn" data-board="wood" type="button">🪵 暖心木盘</button>
+          <button class="seg-btn" data-board="paper" type="button">📜 素雅宣纸</button>
+          <button class="seg-btn" data-board="starry" type="button">🌌 星空秘境</button>
+        </div>
+        <div id="style-group" class="seg-group" style="margin-top:4px;">
+          <button class="seg-btn" data-piece-style="cute" type="button">😊 童趣表情</button>
+          <button class="seg-btn" data-piece-style="minimal" type="button">⚫ 经典素面</button>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-title">
+          <span>激励勋章</span>
+          <span id="badge-count-label">0 / 5</span>
+        </div>
+        <div id="badge-grid" class="badge-grid"></div>
+      </section>
+
+      <div class="shortcut-hint">快捷键：Z 悔棋 · H 提示 · F 专注 · M 静音</div>
+    </aside>
+
+    <!-- 手机/平板 底部拇指栏 -->
+    <nav class="bottom-dock" aria-label="快捷操作">
+      <button id="dock-undo" class="dock-btn" type="button"><span>↩️</span><span>悔棋</span></button>
+      <button id="dock-hint" class="dock-btn" type="button"><span>💡</span><span>提示</span></button>
+      <button id="dock-settings" class="dock-btn" type="button"><span>🎨</span><span>装扮</span></button>
+      <button id="dock-tutorial" class="dock-btn" type="button"><span>📖</span><span>图解</span></button>
+      <button id="dock-restart" class="dock-btn" type="button"><span>🔄</span><span>重开</span></button>
+    </nav>
+  </div>
+
+  <!-- 设置抽屉弹窗（平板/手机） -->
+  <div id="modal-settings" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="settings-title">游戏设置与装扮</h2>
+        <button class="icon-btn" data-close="modal-settings" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="panel-card">
+        <div class="panel-title"><span>对弈模式</span></div>
+        <div class="seg-group" data-mirror="mode">
+          <button class="seg-btn" data-mode="pvp" type="button">双人同屏</button>
+          <button class="seg-btn" data-mode="ai" type="button">人机对弈</button>
+        </div>
+        <div class="seg-group cols-3" data-mirror="level" style="margin-top:4px;">
+          <button class="seg-btn" data-level="easy" type="button">🐻 萌新</button>
+          <button class="seg-btn" data-level="medium" type="button">🦊 机灵</button>
+          <button class="seg-btn" data-level="hard" type="button">🐉 神龙</button>
+        </div>
+        <div class="seg-group" data-mirror="human" style="margin-top:4px;">
+          <button class="seg-btn" data-human="1" type="button">我先手</button>
+          <button class="seg-btn" data-human="2" type="button">我后手</button>
+        </div>
+      </div>
+      <div class="panel-card">
+        <div class="panel-title"><span>演出速度</span></div>
+        <div class="seg-group cols-3" data-mirror="speed">
+          <button class="seg-btn" data-speed="0.65" type="button">🐢 0.65×</button>
+          <button class="seg-btn" data-speed="1" type="button">🚶 1.0×</button>
+          <button class="seg-btn" data-speed="1.8" type="button">⚡ 1.8×</button>
+        </div>
+      </div>
+      <div class="panel-card">
+        <div class="panel-title"><span>棋子配色</span></div>
+        <div class="palette-row" data-mirror="palette">
+          <button class="palette-chip" data-palette="classic" type="button">
+            <span class="chip-dots">
+              <span class="chip-dot" style="background:#e03a3a"></span>
+              <span class="chip-dot" style="background:#f2b705"></span>
+            </span>
+            <span>红黄经典</span>
+          </button>
+          <button class="palette-chip" data-palette="bw" type="button">
+            <span class="chip-dots">
+              <span class="chip-dot" style="background:#1d2128;border-color:#9aa6ba"></span>
+              <span class="chip-dot" style="background:#f4f2ec"></span>
+            </span>
+            <span>黑白对弈</span>
+          </button>
+          <button class="palette-chip" data-palette="gem" type="button">
+            <span class="chip-dots">
+              <span class="chip-dot" style="background:#1d7ed6"></span>
+              <span class="chip-dot" style="background:#f27c1e"></span>
+            </span>
+            <span>蓝橙宝石</span>
+          </button>
+        </div>
+      </div>
+      <div class="panel-card">
+        <div class="panel-title"><span>棋盘主题与风格</span></div>
+        <div class="seg-group" data-mirror="board">
+          <button class="seg-btn" data-board="forest" type="button">🌲 森林童话</button>
+          <button class="seg-btn" data-board="wood" type="button">🪵 暖心木盘</button>
+          <button class="seg-btn" data-board="paper" type="button">📜 素雅宣纸</button>
+          <button class="seg-btn" data-board="starry" type="button">🌌 星空秘境</button>
+        </div>
+        <div class="seg-group" data-mirror="style" style="margin-top:4px;">
+          <button class="seg-btn" data-piece-style="cute" type="button">😊 童趣表情</button>
+          <button class="seg-btn" data-piece-style="minimal" type="button">⚫ 经典素面</button>
+        </div>
+      </div>
+      <div class="panel-card">
+        <div class="panel-title"><span>激励勋章</span></div>
+        <div id="badge-grid-modal" class="badge-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 30 秒互动规则图解弹窗 -->
+  <div id="modal-tutorial" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="tutorial-title">30 秒学会「和尚棋」</h2>
+        <button class="icon-btn" data-close="modal-tutorial" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="tutorial-grid">
+        <div class="tutorial-step">
+          <svg viewBox="0 0 140 78" aria-hidden="true">
+            <line x1="20" y1="39" x2="120" y2="39" stroke="currentColor" stroke-width="3" opacity="0.45" />
+            <circle cx="30" cy="39" r="12" fill="var(--p1-main)" stroke="var(--p1-stroke)" stroke-width="2" />
+            <path d="M46 39 H94" stroke="var(--accent)" stroke-width="3" stroke-dasharray="5 4" />
+            <polygon points="94,32 108,39 94,46" fill="var(--accent)" />
+            <circle cx="114" cy="39" r="8" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="3 2" />
+          </svg>
+          <h3>1. 沿线滑行</h3>
+          <p>每回合沿实线直线滑行 1~4 步，不可越子，奇点不能斜走。</p>
+        </div>
+        <div class="tutorial-step">
+          <svg viewBox="0 0 140 78" aria-hidden="true">
+            <line x1="20" y1="39" x2="120" y2="39" stroke="currentColor" stroke-width="3" opacity="0.45" />
+            <circle cx="32" cy="39" r="13" fill="var(--p1-main)" stroke="var(--p1-stroke)" stroke-width="2" />
+            <circle cx="70" cy="39" r="13" fill="var(--p2-main)" stroke="var(--p2-stroke)" stroke-width="2" />
+            <circle cx="108" cy="39" r="13" fill="var(--p1-main)" stroke="var(--p1-stroke)" stroke-width="2" />
+            <text x="70" y="16" text-anchor="middle" font-size="12" font-weight="800" fill="#ff5722">夹!</text>
+          </svg>
+          <h3>2. 夹吃</h3>
+          <p>两枚己方棋子把一枚敌方棋子夹在中间，敌子同化为己方！</p>
+        </div>
+        <div class="tutorial-step">
+          <svg viewBox="0 0 140 78" aria-hidden="true">
+            <line x1="20" y1="39" x2="120" y2="39" stroke="currentColor" stroke-width="3" opacity="0.45" />
+            <circle cx="32" cy="39" r="13" fill="var(--p2-main)" stroke="var(--p2-stroke)" stroke-width="2" />
+            <circle cx="70" cy="39" r="13" fill="var(--p1-main)" stroke="var(--p1-stroke)" stroke-width="2" />
+            <circle cx="108" cy="39" r="13" fill="var(--p2-main)" stroke="var(--p2-stroke)" stroke-width="2" />
+            <text x="70" y="16" text-anchor="middle" font-size="12" font-weight="800" fill="#ff5722">挑!</text>
+          </svg>
+          <h3>3. 挑吃</h3>
+          <p>己方落子闯入两枚敌子正中间，左右两敌子同时被挑吃！</p>
+        </div>
+        <div class="tutorial-step">
+          <svg viewBox="0 0 140 78" aria-hidden="true">
+            <line x1="14" y1="39" x2="126" y2="39" stroke="currentColor" stroke-width="3" opacity="0.45" />
+            <circle cx="22" cy="39" r="10" fill="var(--p1-main)" stroke="var(--p1-stroke)" stroke-width="2" />
+            <circle cx="46" cy="39" r="10" fill="var(--p2-main)" stroke="var(--p2-stroke)" stroke-width="2" />
+            <circle cx="70" cy="39" r="10" fill="var(--p2-main)" stroke="var(--p2-stroke)" stroke-width="2" />
+            <circle cx="94" cy="39" r="10" fill="var(--p2-main)" stroke="var(--p2-stroke)" stroke-width="2" />
+            <circle cx="118" cy="39" r="10" fill="var(--p2-main)" stroke="var(--p2-stroke)" stroke-width="2" />
+            <text x="70" y="16" text-anchor="middle" font-size="12" font-weight="800" fill="#ff5722">串 + 连环!</text>
+          </svg>
+          <h3>4. 串吃与连环</h3>
+          <p>满线一头是己方、其余四枚是敌方即可全串！被转化子还会触发多波连环。</p>
+        </div>
+      </div>
+      <button class="action-btn primary" data-close="modal-tutorial" type="button" style="width:100%;padding:11px;">我学会啦，开始对弈！</button>
+    </div>
+  </div>
+
+  <!-- 结算弹窗 -->
+  <div id="modal-result" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="result-title">
+    <div class="modal-card">
+      <div id="result-emoji" class="win-emoji">🎉</div>
+      <h2 id="result-title" style="text-align:center;margin:0;font-size:22px;">游戏结束</h2>
+      <p id="result-message" class="win-message"></p>
+      <div class="action-grid">
+        <button id="btn-result-review" class="action-btn" type="button">👀 看看棋盘</button>
+        <button id="btn-result-restart" class="action-btn primary" type="button">🔄 再来一局</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
