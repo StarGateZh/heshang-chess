@@ -122,12 +122,15 @@ class SoundEngine {
   }
 
   playWin() {
+    // 盛大凯旋号角 + 晶莹泛音和弦
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((f, i) => {
-      this._tone(f, 0.36, { type: 'triangle', gain: 0.15, delay: i * 0.095 });
+      this._tone(f, 0.38, { type: 'triangle', gain: 0.16, delay: i * 0.095 });
+      this._tone(f * 0.5, 0.42, { type: 'sine', gain: 0.1, delay: i * 0.095 });
     });
-    this._tone(1046.5, 0.65, { type: 'sine', gain: 0.12, delay: 0.42 });
-    this._tone(1318.5, 0.6, { type: 'sine', gain: 0.09, delay: 0.48 });
+    this._tone(1046.5, 0.72, { type: 'sine', gain: 0.14, delay: 0.42 });
+    this._tone(1318.5, 0.68, { type: 'triangle', gain: 0.1, delay: 0.48 });
+    this._tone(1567.98, 0.65, { type: 'sine', gain: 0.08, delay: 0.56 });
   }
 
   playDraw() {
