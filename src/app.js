@@ -365,17 +365,28 @@ function buildBoardStatic() {
   const svg = dom.boardSvg;
   svg.innerHTML = '';
 
+  // 1. 强化四色温润玉瓷/曜石渐变 + 底部反光
   const defs = svgEl('defs');
   defs.innerHTML = `
-    <radialGradient id="grad-p1" cx="32%" cy="28%" r="72%">
+    <radialGradient id="grad-p1" cx="32%" cy="26%" r="76%">
       <stop offset="0%" stop-color="var(--p1-light)" />
-      <stop offset="56%" stop-color="var(--p1-main)" />
-      <stop offset="100%" stop-color="var(--p1-dark)" />
+      <stop offset="38%" stop-color="var(--p1-main)" />
+      <stop offset="82%" stop-color="var(--p1-dark)" />
+      <stop offset="100%" stop-color="var(--p1-bounce)" />
     </radialGradient>
-    <radialGradient id="grad-p2" cx="32%" cy="28%" r="72%">
+    <radialGradient id="grad-p2" cx="32%" cy="26%" r="76%">
       <stop offset="0%" stop-color="var(--p2-light)" />
-      <stop offset="56%" stop-color="var(--p2-main)" />
-      <stop offset="100%" stop-color="var(--p2-dark)" />
+      <stop offset="38%" stop-color="var(--p2-main)" />
+      <stop offset="82%" stop-color="var(--p2-dark)" />
+      <stop offset="100%" stop-color="var(--p2-bounce)" />
+    </radialGradient>
+    <linearGradient id="sheen-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.52" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+    <radialGradient id="bevel-shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="68%" stop-color="#000000" stop-opacity="0" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.22" />
     </radialGradient>
   `;
   svg.appendChild(defs);
@@ -432,8 +443,12 @@ function buildBoardStatic() {
         sound.unlock();
         handleCellTap(r, c);
       });
-      hit.addEventListener('pointerenter', () => handleCellHover(r, c));
-      hit.addEventListener('pointerleave', () => handleCellHover(null, null));
+      hit.addEventListener('pointerenter', (e) => {
+        if (e.pointerType === 'mouse') handleCellHover(r, c);
+      });
+      hit.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'mouse') handleCellHover(null, null);
+      });
       dom.hitLayer.appendChild(hit);
     }
   }
@@ -441,51 +456,82 @@ function buildBoardStatic() {
 
 function createFaceMarkup(pid, mood = 'normal') {
   const stroke = pid === P1 ? 'var(--p1-face)' : 'var(--p2-face)';
+  const blush = pid === P1 ? 'var(--p1-blush)' : 'var(--p2-blush)';
   if (mood === 'panic') {
     return `
-      <g class="piece-face" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" fill="none">
+      <g class="piece-face" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round" fill="none">
         <path d="M-15 -8 L-7 -2 M-7 -8 L-15 -2" />
         <path d="M7 -8 L15 -2 M15 -8 L7 -2" />
-        <ellipse cx="0" cy="10" rx="6" ry="7" fill="${stroke}" fill-opacity="0.22" />
-        <path d="M18 -14 C23 -7, 23 -1, 18 -1 C13 -1, 13 -7, 18 -14 Z" fill="#63d2ff" stroke="none" />
+        <path d="M-9 10 Q-4.5 6 0 10 Q4.5 14 9 10" />
+        <path d="M19 -15 C24 -8, 24 -2, 19 -2 C14 -2, 14 -8, 19 -15 Z" fill="#68d8ff" stroke="#1b7fb5" stroke-width="1" />
       </g>
     `;
   }
   if (mood === 'happy') {
     return `
-      <g class="piece-face" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round" fill="none">
-        <path d="M-15 -4 Q-10 -11 -5 -4" />
-        <path d="M5 -4 Q10 -11 15 -4" />
-        <path d="M-10 7 Q0 17 10 7" />
+      <g class="piece-face" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" fill="none">
+        <ellipse cx="-16.5" cy="4" rx="5.2" ry="3.2" fill="${blush}" opacity="0.38" stroke="none" />
+        <ellipse cx="16.5" cy="4" rx="5.2" ry="3.2" fill="${blush}" opacity="0.38" stroke="none" />
+        <path d="M-14.5 -3.5 Q-10 -11 -5.5 -3.5" />
+        <path d="M5.5 -3.5 Q10 -11 14.5 -3.5" />
+        <path d="M-9 7 Q0 16.5 9 7" />
+        <path d="M18 -13 L19.6 -9.6 L23 -8 L19.6 -6.4 L18 -3 L16.4 -6.4 L13 -8 L16.4 -9.6 Z" fill="#fff3a1" stroke="none" />
       </g>
     `;
   }
   if (mood === 'dizzy') {
     return `
       <g class="piece-face" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round" fill="none">
-        <circle cx="-10" cy="-4" r="4.5" />
-        <circle cx="10" cy="-4" r="4.5" />
+        <circle cx="-10" cy="-4" r="4.8" />
+        <circle cx="10" cy="-4" r="4.8" />
+        <circle cx="-10" cy="-4" r="1.4" fill="${stroke}" stroke="none" />
+        <circle cx="10" cy="-4" r="1.4" fill="${stroke}" stroke="none" />
         <path d="M-9 10 Q-4 5 0 10 Q4 15 9 10" />
       </g>
     `;
   }
   if (mood === 'blink') {
     return `
-      <g class="piece-face" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round" fill="none">
-        <line x1="-14" y1="-4" x2="-6" y2="-4" />
-        <line x1="6" y1="-4" x2="14" y2="-4" />
-        <path d="M-8 8 Q0 13 8 8" />
+      <g class="piece-face" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" fill="none">
+        <ellipse cx="-16" cy="4" rx="4.8" ry="2.8" fill="${blush}" opacity="0.32" stroke="none" />
+        <ellipse cx="16" cy="4" rx="4.8" ry="2.8" fill="${blush}" opacity="0.32" stroke="none" />
+        <path d="M-14.5 -4 Q-10 -1.5 -5.5 -4" />
+        <path d="M5.5 -4 Q10 -1.5 14.5 -4" />
+        <path d="M-7.5 8 Q0 13 7.5 8" />
       </g>
     `;
   }
-  // normal
+  // normal：温润柔和、耐看治愈的表情
   return `
-    <g class="piece-face" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round" fill="${stroke}">
-      <circle cx="-10" cy="-4" r="3.4" stroke="none" />
-      <circle cx="10" cy="-4" r="3.4" stroke="none" />
-      <circle cx="-11.2" cy="-5.3" r="1.2" fill="#ffffff" stroke="none" opacity="0.9" />
-      <circle cx="8.8" cy="-5.3" r="1.2" fill="#ffffff" stroke="none" opacity="0.9" />
-      <path d="M-7.5 8 Q0 13.5 7.5 8" fill="none" />
+    <g class="piece-face" stroke="${stroke}" stroke-width="2.3" stroke-linecap="round" fill="${stroke}">
+      <ellipse cx="-16" cy="4.2" rx="4.8" ry="2.8" fill="${blush}" opacity="0.34" stroke="none" />
+      <ellipse cx="16" cy="4.2" rx="4.8" ry="2.8" fill="${blush}" opacity="0.34" stroke="none" />
+      <ellipse cx="-10" cy="-4" rx="3.4" ry="4" stroke="none" />
+      <ellipse cx="10" cy="-4" rx="3.4" ry="4" stroke="none" />
+      <circle cx="-11.1" cy="-5.6" r="1.35" fill="#ffffff" stroke="none" opacity="0.95" />
+      <circle cx="8.9" cy="-5.6" r="1.35" fill="#ffffff" stroke="none" opacity="0.95" />
+      <circle cx="-9" cy="-2.4" r="0.65" fill="#ffffff" stroke="none" opacity="0.65" />
+      <circle cx="11" cy="-2.4" r="0.65" fill="#ffffff" stroke="none" opacity="0.65" />
+      <path d="M-7 8.2 Q0 13.8 7 8.2" fill="none" />
+    </g>
+  `;
+}
+
+function createMinimalEmblem(pid) {
+  const rimColor = pid === P1 ? 'var(--p1-rim)' : 'var(--p2-rim)';
+  if (pid === P1) {
+    // 简约雅致双弧莲纹圆章（黑白灰度亦可一眼分辨）
+    return `
+      <g opacity="0.46" fill="none" stroke="${rimColor}" stroke-width="1.6">
+        <circle cx="0" cy="0" r="${PIECE_R - 14}" />
+        <circle cx="0" cy="0" r="4.5" fill="${rimColor}" stroke="none" />
+      </g>
+    `;
+  }
+  return `
+    <g opacity="0.48" fill="none" stroke="${rimColor}" stroke-width="1.6">
+      <circle cx="0" cy="0" r="${PIECE_R - 11}" />
+      <circle cx="0" cy="0" r="${PIECE_R - 17}" stroke-dasharray="5 3.5" />
     </g>
   `;
 }
@@ -504,16 +550,22 @@ function buildPieceNode(r, c, pid, mood = 'normal') {
   const strokeColor = pid === P1 ? 'var(--p1-stroke)' : 'var(--p2-stroke)';
   const grad = pid === P1 ? 'url(#grad-p1)' : 'url(#grad-p2)';
 
-  const faceHtml = state.pieceStyle === 'cute' ? createFaceMarkup(pid, mood) : '';
+  const innerArt = state.pieceStyle === 'cute'
+    ? createFaceMarkup(pid, mood)
+    : createMinimalEmblem(pid);
 
   g.innerHTML = `
     <circle class="piece-select-ring" cx="0" cy="0" r="${PIECE_R + 7}" />
     <g class="piece-body">
-      <ellipse class="piece-shadow" cx="0" cy="6" rx="${PIECE_R - 1}" ry="${PIECE_R - 3}" />
-      <circle cx="0" cy="0" r="${PIECE_R}" fill="${grad}" stroke="${strokeColor}" stroke-width="3" />
-      <circle cx="0" cy="0" r="${PIECE_R - 4.5}" fill="none" stroke="${rimColor}" stroke-width="1.8" opacity="0.58" />
-      <ellipse cx="-10" cy="-14" rx="12" ry="6" fill="#ffffff" opacity="0.28" transform="rotate(-24 -10 -14)" />
-      ${faceHtml}
+      <ellipse class="piece-shadow-soft" cx="0" cy="8.5" rx="${PIECE_R + 2}" ry="${PIECE_R - 1}" />
+      <ellipse class="piece-shadow" cx="0" cy="5" rx="${PIECE_R - 1}" ry="${PIECE_R - 3}" />
+      <circle cx="0" cy="0" r="${PIECE_R}" fill="${grad}" stroke="${strokeColor}" stroke-width="2.4" />
+      <circle cx="0" cy="0" r="${PIECE_R - 1.4}" fill="url(#bevel-shadow)" />
+      <circle cx="0" cy="0" r="${PIECE_R - 5.2}" fill="none" stroke="${rimColor}" stroke-width="1.5" opacity="0.54" />
+      <circle cx="0" cy="0" r="${PIECE_R - 7.8}" fill="none" stroke="${strokeColor}" stroke-width="0.9" opacity="0.22" />
+      <path d="M -21 -12 A 24 20 0 0 1 16 -18 A 27 16 0 0 0 -17 -7 Z" fill="url(#sheen-grad)" />
+      <ellipse cx="-14" cy="-16" rx="4.2" ry="2.2" fill="#ffffff" opacity="0.62" transform="rotate(-28 -14 -16)" />
+      ${innerArt}
     </g>
   `;
   return g;
@@ -615,13 +667,27 @@ function renderMoveHints() {
 function drawEnergyArcsForWave(wave) {
   dom.fxArcsLayer.innerHTML = '';
   const badgesToDraw = [];
+  const drawnSources = new Set();
 
   for (const item of wave.items) {
     const tgt = nodeXY(item.target[0], item.target[1]);
     const label = item.types.join('·');
 
+    // 锁定目标的旋转准星
+    const reticleWrap = svgEl('g', { transform: `translate(${tgt.x}, ${tgt.y})` });
+    reticleWrap.appendChild(svgEl('circle', { cx: 0, cy: 0, r: PIECE_R + 10, class: 'lock-reticle' }));
+    dom.fxArcsLayer.appendChild(reticleWrap);
+
     for (const src of item.sources) {
+      const sk = keyRC(src[0], src[1]);
       const s = nodeXY(src[0], src[1]);
+      if (!drawnSources.has(sk)) {
+        drawnSources.add(sk);
+        const auraWrap = svgEl('g', { transform: `translate(${s.x}, ${s.y})` });
+        auraWrap.appendChild(svgEl('circle', { cx: 0, cy: 0, r: PIECE_R + 5, class: 'attacker-aura' }));
+        dom.fxArcsLayer.appendChild(auraWrap);
+      }
+
       const mx = (s.x + tgt.x) / 2;
       const my = (s.y + tgt.y) / 2;
       const dx = tgt.x - s.x;
@@ -629,18 +695,16 @@ function drawEnergyArcsForWave(wave) {
       const len = Math.hypot(dx, dy) || 1;
       const nx = -dy / len;
       const ny = dx / len;
-      const curve = 18;
-      const cx = mx + nx * curve;
-      const cy = my + ny * curve;
+      const cx = mx + nx * 20;
+      const cy = my + ny * 20;
+      const dPath = `M ${s.x} ${s.y} Q ${cx} ${cy} ${tgt.x} ${tgt.y}`;
 
-      dom.fxArcsLayer.appendChild(svgEl('path', {
-        d: `M ${s.x} ${s.y} Q ${cx} ${cy} ${tgt.x} ${tgt.y}`,
-        class: 'energy-arc',
-      }));
+      // 双层能量光束（外层光晕 + 内层炽白电弧）
+      dom.fxArcsLayer.appendChild(svgEl('path', { d: dPath, class: 'energy-arc-outer' }));
+      dom.fxArcsLayer.appendChild(svgEl('path', { d: dPath, class: 'energy-arc' }));
     }
 
-    // 徽章放在被吃目标上方，避免多条弧线重叠难以辨认
-    badgesToDraw.push({ x: tgt.x, y: tgt.y - PIECE_R - 8, label });
+    badgesToDraw.push({ x: tgt.x, y: tgt.y - PIECE_R - 12, label });
   }
 
   for (const b of badgesToDraw) {
@@ -663,32 +727,152 @@ function drawEnergyArcsForWave(wave) {
   }
 }
 
+function spawnImpactFx(r, c, labelText, mover, waveIndex = 1, isHumanCapture = false) {
+  const { x, y } = nodeXY(r, c);
+  const fxWrap = svgEl('g', { transform: `translate(${x}, ${y})` });
+
+  // 白光冲击闪片
+  const flash = svgEl('circle', { cx: 0, cy: 0, r: PIECE_R + 10, class: 'impact-flash' });
+  fxWrap.appendChild(flash);
+
+  // 飘起战斗文字（如 夹! / 挑! / 串!）
+  const pop = svgEl('text', { x: 0, y: -12, class: 'float-popup' });
+  pop.textContent = `${labelText}!`;
+  fxWrap.appendChild(pop);
+
+  dom.fxArcsLayer.appendChild(fxWrap);
+
+  // 粒子强度：人方吃机器方 & 高波次连环更炫酷！
+  spawnCaptureBurst(r, c, mover, waveIndex + (isHumanCapture ? 1 : 0));
+}
+
+function spawnEnergyComet(fromRC, toRC, color = '#fff2a6', durationMs = 260) {
+  if (!dom.fxCanvas) return;
+  const rect = dom.fxCanvas.getBoundingClientRect();
+  const a = nodeXY(fromRC[0], fromRC[1]);
+  const b = nodeXY(toRC[0], toRC[1]);
+  const sx = (a.x / 600) * rect.width;
+  const sy = (a.y / 600) * rect.height;
+  const tx = (b.x / 600) * rect.width;
+  const ty = (b.y / 600) * rect.height;
+  const steps = Math.max(8, Math.round(durationMs / 16));
+  const vx = (tx - sx) / steps;
+  const vy = (ty - sy) / steps;
+  for (let i = 0; i < 6; i++) {
+    fxParticles.push({
+      x: sx + (Math.random() - 0.5) * 6,
+      y: sy + (Math.random() - 0.5) * 6,
+      vx: vx * (0.92 + Math.random() * 0.16),
+      vy: vy * (0.92 + Math.random() * 0.16),
+      gravity: 0,
+      rot: Math.random() * Math.PI,
+      vrot: 0.25,
+      size: 6 + Math.random() * 4,
+      color: i % 2 === 0 ? '#ffffff' : color,
+      life: 0.95,
+      decay: 0.95 / steps,
+      shape: 'star',
+    });
+  }
+  ensureFxLoop();
+}
+
+function shakeBoard(heavy = false) {
+  if (!dom.boardWrapper) return;
+  dom.boardWrapper.classList.remove('shake', 'shake-heavy');
+  void dom.boardWrapper.offsetWidth;
+  dom.boardWrapper.classList.add(heavy ? 'shake-heavy' : 'shake');
+}
+
+async function runSmoothFlip(r, c, opp, mover, token, speed) {
+  const oldEl = pieceElements.get(keyRC(r, c));
+  const compressMs = Math.max(85, Math.round(145 / speed));
+  const expandMs = Math.max(105, Math.round(185 / speed));
+
+  // 第一段：scaleX 1.0 → 0.02（精确中心点翻折至侧边）
+  if (oldEl) {
+    oldEl.classList.remove('tremble');
+    setPieceMood(r, c, opp, 'dizzy');
+    const body = oldEl.querySelector('.piece-body');
+    if (body) {
+      await new Promise((resolve) => {
+        const start = performance.now();
+        const step = (now) => {
+          if (token !== state.animToken) { resolve(false); return; }
+          const t = Math.min(1, (now - start) / compressMs);
+          const ease = t * t;
+          const sx = Math.max(0.02, 1 - ease * 0.98);
+          const sy = 1 + ease * 0.16;
+          body.setAttribute('transform', `scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`);
+          if (t < 1) requestAnimationFrame(step);
+          else resolve(true);
+        };
+        requestAnimationFrame(step);
+      });
+      if (token !== state.animToken) return false;
+    }
+  }
+
+  // 精确中点切换为新阵营棋子（开心/闪眼表情）
+  state.board[r][c] = mover;
+  const newEl = buildPieceNode(r, c, mover, 'happy');
+  const newBody = newEl.querySelector('.piece-body');
+  if (newBody) newBody.setAttribute('transform', 'scale(0.02, 1.16)');
+  if (oldEl && oldEl.parentNode) {
+    oldEl.parentNode.replaceChild(newEl, oldEl);
+  } else {
+    dom.piecesLayer.appendChild(newEl);
+  }
+  pieceElements.set(keyRC(r, c), newEl);
+  updateHUD();
+
+  // 第二段：scaleX 0.02 → 1.14 → 1.0 弹性展开
+  if (newBody) {
+    await new Promise((resolve) => {
+      const start = performance.now();
+      const step = (now) => {
+        if (token !== state.animToken) { resolve(false); return; }
+        const t = Math.min(1, (now - start) / expandMs);
+        // 轻微过冲回弹曲线
+        const sx = t < 0.65
+          ? 0.02 + (t / 0.65) * 1.14
+          : 1.16 - ((t - 0.65) / 0.35) * 0.16;
+        const sy = t < 0.65
+          ? 1.16 - (t / 0.65) * 0.22
+          : 0.94 + ((t - 0.65) / 0.35) * 0.06;
+        newBody.setAttribute('transform', `scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`);
+        if (t < 1) requestAnimationFrame(step);
+        else {
+          newBody.removeAttribute('transform');
+          resolve(true);
+        }
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  return token === state.animToken;
+}
+
 function triggerCallout(text) {
   if (!dom.chainCallout) return;
   dom.chainCallout.textContent = text;
   dom.chainCallout.classList.remove('show');
-  // 强制重排以重新触发关键帧动画
   void dom.chainCallout.offsetWidth;
   dom.chainCallout.classList.add('show');
   if (calloutTimer) clearTimeout(calloutTimer);
   calloutTimer = setTimeout(() => {
     dom.chainCallout.classList.remove('show');
-  }, 700);
+  }, 720);
 }
 
-function shakeBoard() {
-  if (!dom.boardWrapper) return;
-  dom.boardWrapper.classList.remove('shake');
-  void dom.boardWrapper.offsetWidth;
-  dom.boardWrapper.classList.add('shake');
-}
-
-// ==================== 四阶段慢动作演出 ====================
+// ==================== 四阶段慢动作炫酷演出 ====================
 
 async function animateMoveAndWaves(result, token) {
   const speed = state.speed || 0.65;
   const mover = result.mover;
   const opp = 3 - mover;
+  const isHumanCapture = state.mode === 'ai' && mover === state.humanPlayer;
   const [fr, fc] = result.from;
   const [tr, tc] = result.to;
 
@@ -704,7 +888,7 @@ async function animateMoveAndWaves(result, token) {
   sound.playSlide();
   if (pieceEl) {
     pieceEl.classList.remove('selected');
-    dom.piecesLayer.appendChild(pieceEl); // 置顶渲染
+    dom.piecesLayer.appendChild(pieceEl);
 
     await new Promise((resolve) => {
       const startTime = performance.now();
@@ -736,8 +920,6 @@ async function animateMoveAndWaves(result, token) {
   }
 
   sound.playPlace();
-
-  // 更新临时移动后棋盘
   state.board = cloneBoard(result.movedBoard);
 
   // 无吃子：短停顿后结束
@@ -745,24 +927,25 @@ async function animateMoveAndWaves(result, token) {
     return token === state.animToken;
   }
 
-  // 多波次吃子连环演出
+  // 多波次吃子连环演出（人方吃机器方强化震动、光束、闪光与爆发粒子）
   for (let wIdx = 0; wIdx < result.waves.length; wIdx++) {
     if (token !== state.animToken) return false;
     const wave = result.waves[wIdx];
 
-    // 阶段 4 前置（第 2 波起）：连环波次蓄力停顿（550ms ÷ speed）
+    // 连环波次蓄力停顿（第 2 波起）
     if (wIdx > 0) {
-      shakeBoard();
+      shakeBoard(true);
       triggerCallout(`连环 ×${wIdx + 1}!`);
       sound.playChain(wIdx + 1);
       const okPause = await sleepToken(550 / speed, token);
       if (!okPause) return false;
     }
 
-    // 阶段 2：锁敌蓄力预警（500ms ÷ speed）
+    // 阶段 2：攻方蓄力发光 + 能量弧线 + 敌方惊慌颤抖准星锁定
     drawEnergyArcsForWave(wave);
     sound.playLock(wIdx + 1);
 
+    const charged = new Set();
     for (const item of wave.items) {
       const [cr, cc] = item.target;
       const targetEl = pieceElements.get(keyRC(cr, cc));
@@ -770,45 +953,45 @@ async function animateMoveAndWaves(result, token) {
         targetEl.classList.add('tremble');
         setPieceMood(cr, cc, opp, 'panic');
       }
+      for (const [sr, sc] of item.sources) {
+        const sk = keyRC(sr, sc);
+        if (!charged.has(sk)) {
+          charged.add(sk);
+          const atkEl = pieceElements.get(sk);
+          if (atkEl) {
+            atkEl.classList.remove('attacker-charge');
+            void atkEl.offsetWidth;
+            atkEl.classList.add('attacker-charge');
+            setPieceMood(sr, sc, mover, 'happy');
+          }
+        }
+        // 飞射能量彗星
+        spawnEnergyComet([sr, sc], [cr, cc], isHumanCapture ? '#ffe066' : '#ff9f43', Math.round(280 / speed));
+      }
       if (item.types.includes('夹')) unlockBadge('sandwich');
       if (item.types.includes('挑')) unlockBadge('fork');
       if (item.types.includes('串')) unlockBadge('skewer');
     }
     if (wIdx >= 1) unlockBadge('chain');
 
-    const okLock = await sleepToken(500 / speed, token);
+    const okLock = await sleepToken((isHumanCapture ? 540 : 480) / speed, token);
     if (!okLock) return false;
 
-    // 阶段 3：逐个翻转转化（间隔 240ms ÷ speed）
+    // 阶段 3：逐枚冲击闪光 + 双冲击波粒子爆发 + 丝滑两段 3D 弹性翻转
     for (let i = 0; i < wave.items.length; i++) {
       if (token !== state.animToken) return false;
       const item = wave.items[i];
       const [cr, cc] = item.target;
-      const oldEl = pieceElements.get(keyRC(cr, cc));
-      if (oldEl) {
-        oldEl.classList.remove('tremble');
-        oldEl.classList.add('flipping');
-        setPieceMood(cr, cc, opp, 'dizzy');
-      }
+
+      sound.playImpact();
+      shakeBoard(isHumanCapture || wIdx >= 1 || wave.items.length >= 2);
+      spawnImpactFx(cr, cc, item.types.join('·'), mover, wIdx + 1, isHumanCapture);
       sound.playFlip(i, wIdx + 1);
 
-      const okHalf = await sleepToken(110 / speed, token);
-      if (!okHalf) return false;
+      const okFlip = await runSmoothFlip(cr, cc, opp, mover, token, speed);
+      if (!okFlip) return false;
 
-      // 翻面替换为新阵营棋子（开心表情）
-      state.board[cr][cc] = mover;
-      const newEl = buildPieceNode(cr, cc, mover, 'happy');
-      newEl.classList.add('flipping');
-      if (oldEl && oldEl.parentNode) {
-        oldEl.parentNode.replaceChild(newEl, oldEl);
-      } else {
-        dom.piecesLayer.appendChild(newEl);
-      }
-      pieceElements.set(keyRC(cr, cc), newEl);
-      spawnCaptureBurst(cr, cc, mover, wIdx + 1);
-      updateHUD();
-
-      const okStep = await sleepToken(130 / speed, token);
+      const okStep = await sleepToken(90 / speed, token);
       if (!okStep) return false;
     }
 
@@ -955,6 +1138,7 @@ function handleCellTap(r, c) {
 
   // 点击己方棋子：选中并预览合法落点
   if (pid === state.turn) {
+    state.hintMove = null;
     if (state.selected && state.selected[0] === r && state.selected[1] === c) {
       state.selected = null;
       state.movePreviews = [];
@@ -1277,10 +1461,15 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       state.pieceStyle = btn.getAttribute('data-piece-style');
       saveSettings();
+      if (state.animating) {
+        cancelAsync({ commitPending: true });
+      }
       applyVisualAttrs();
       syncActiveButtons();
       renderPieces();
       renderMoveHints();
+      updateHUD();
+      if (!state.outcome) maybeTriggerAI();
     });
   });
 
