@@ -17,8 +17,8 @@ import {
   getGameOutcome,
   chooseAIMove,
   runSelfCheck,
-} from './engine.js?v=20261227b';
-import { sound } from './audio.js?v=20261227b';
+} from './engine.js?v=20261227c';
+import { sound } from './audio.js?v=20261227c';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_PAD = 72;
@@ -209,6 +209,7 @@ function cancelAsync({ commitPending = false } = {}) {
   state.aiThinking = false;
   if (dom.boardWrapper) dom.boardWrapper.classList.remove('chain-active');
   if (dom.fxArcsLayer) dom.fxArcsLayer.innerHTML = '';
+  if (dom.popupsLayer) dom.popupsLayer.innerHTML = '';
   if (dom.chainCallout) dom.chainCallout.classList.remove('show');
 }
 
@@ -508,17 +509,19 @@ function buildBoardStatic() {
   }
   svg.appendChild(linesLayer);
 
-  // 2. 落点提示 / 预判弧线 / 能量弧线 / 棋子 / 触控热区层
+  // 2. 落点提示 / 预判弧线 / 棋子 / 能量弧线 / 飘字特效 / 触控热区层
   dom.movesLayer = svgEl('g', { id: 'layer-moves' });
   dom.previewArcsLayer = svgEl('g', { id: 'layer-preview-arcs' });
   dom.piecesLayer = svgEl('g', { id: 'layer-pieces' });
   dom.fxArcsLayer = svgEl('g', { id: 'layer-fx-arcs' });
+  dom.popupsLayer = svgEl('g', { id: 'layer-popups' });
   dom.hitLayer = svgEl('g', { id: 'layer-hit' });
 
   svg.appendChild(dom.movesLayer);
   svg.appendChild(dom.previewArcsLayer);
   svg.appendChild(dom.piecesLayer);
   svg.appendChild(dom.fxArcsLayer);
+  svg.appendChild(dom.popupsLayer);
   svg.appendChild(dom.hitLayer);
 
   // 放大触控热区（r = 44）
@@ -830,12 +833,16 @@ function spawnImpactFx(r, c, labelText, mover, waveIndex = 1) {
   const flash = svgEl('circle', { cx: 0, cy: 0, r: PIECE_R + 10, class: 'impact-flash' });
   fxWrap.appendChild(flash);
 
-  // 飘起战斗文字（如 夹! / 挑! / 串!）
+  // 飘起战斗文字（放入独立 popupsLayer，绝不被清线截断）
   const pop = svgEl('text', { x: 0, y: -12, class: 'float-popup' });
   pop.textContent = `${labelText}!`;
   fxWrap.appendChild(pop);
 
-  dom.fxArcsLayer.appendChild(fxWrap);
+  const layer = dom.popupsLayer || dom.fxArcsLayer;
+  layer.appendChild(fxWrap);
+  setTimeout(() => {
+    if (fxWrap.parentNode) fxWrap.parentNode.removeChild(fxWrap);
+  }, 850);
 
   // 双方一视同仁的高能粒子爆发（随波次递增强度）
   spawnCaptureBurst(r, c, mover, waveIndex + 1);
@@ -1286,18 +1293,20 @@ async function animateMoveAndWaves(result, token) {
       }
     }
 
-    // 开心值鼓励收官：欢呼文字 + 音效 + 棋子雀跃跳动
+    // 开心值鼓励收官：无论吃 1 枚还是连环多枚，都有完整的欢呼、跳跃、音效与停顿欣赏！
     const nextCounts = countPieces(result.finalBoard);
     const praise = buildJoyPraise(mover, result, prevCounts, nextCounts);
+    dom.statusBanner.textContent = praise.text;
     showToast(praise.text);
+    sound.playPraise(praise.tier);
+    triggerJoyHops(mover);
+    spawnChainRipple([[tr, tc]], mover, Math.max(2, totalWaves + 1));
     if (totalWaves >= 2 || result.totalCaptured >= 2) {
-      sound.playPraise(praise.tier);
-      triggerJoyHops(mover);
-      spawnChainRipple([[tr, tc]], mover, totalWaves + 1);
-      if (totalWaves >= 2) spawnMiniSparkles(22);
-      const okAfterglow = await sleepToken(360 / speed, token);
-      if (!okAfterglow) return false;
+      spawnMiniSparkles(24);
     }
+    const lingerMs = (totalWaves >= 2 || result.totalCaptured >= 2 ? 640 : 460) / speed;
+    const okAfterglow = await sleepToken(lingerMs, token);
+    if (!okAfterglow) return false;
   } finally {
     if (dom.boardWrapper) dom.boardWrapper.classList.remove('chain-active');
   }
@@ -1349,10 +1358,10 @@ async function executeMove(move) {
   state.pendingCommitPlies = null;
   state.animating = false;
 
-  await finishTurnFromState(token);
+  await finishTurnFromState(token, { justCaptured: result.totalCaptured > 0 });
 }
 
-async function finishTurnFromState(token = state.animToken) {
+async function finishTurnFromState(token = state.animToken, { justCaptured = false } = {}) {
   updateMinCounts();
   state.outcome = getGameOutcome(state.board, state.turn, state.pliesNoCapture, GAME_CONFIG);
 
@@ -1365,10 +1374,10 @@ async function finishTurnFromState(token = state.animToken) {
     return;
   }
 
-  maybeTriggerAI();
+  maybeTriggerAI(justCaptured ? 650 : 280);
 }
 
-function maybeTriggerAI() {
+function maybeTriggerAI(thinkDelayMs = 280) {
   if (state.outcome || state.animating) return;
   if (state.mode !== 'ai') return;
   if (state.turn === state.humanPlayer) return;
@@ -1377,7 +1386,7 @@ function maybeTriggerAI() {
   const token = ++state.animToken;
   updateHUD();
 
-  // 预留一帧让 UI 绘制“思考中”提示
+  // 预留一帧让 UI 绘制“思考中”提示（并在吃子后给人类留出充足欣赏时间）
   requestAnimationFrame(() => {
     setTimeout(() => {
       if (token !== state.animToken) return;
@@ -1391,7 +1400,7 @@ function maybeTriggerAI() {
         return;
       }
       executeMove(move);
-    }, 180);
+    }, thinkDelayMs);
   });
 }
 
@@ -1400,6 +1409,7 @@ async function handleGameOver(outcome, token = state.animToken) {
   if (modalCard) modalCard.classList.remove('win-card');
 
   if (outcome.winner === P1 || outcome.winner === P2) {
+    const loser = 3 - outcome.winner;
     if (state.minPiecesThisGame[outcome.winner] <= 3) {
       unlockBadge('comeback');
     }
@@ -1414,17 +1424,38 @@ async function handleGameOver(outcome, token = state.animToken) {
     if (dom.boardWrapper) dom.boardWrapper.classList.add('chain-active');
     triggerJoyHops(outcome.winner);
 
+    // 若为困毙绝杀，高亮被困死的敌方棋子（惊慌颤抖 + 红色锁定准星），一目了然！
+    if (outcome.reason === 'blocked' && dom.fxArcsLayer) {
+      dom.fxArcsLayer.innerHTML = '';
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          if (state.board[r][c] === loser) {
+            const el = pieceElements.get(keyRC(r, c));
+            if (el) el.classList.add('tremble');
+            setPieceMood(r, c, loser, 'panic');
+            const pt = nodeXY(r, c);
+            const wrap = svgEl('g', { transform: `translate(${pt.x}, ${pt.y})` });
+            wrap.appendChild(svgEl('circle', { cx: 0, cy: 0, r: PIECE_R + 10, class: 'lock-reticle' }));
+            dom.fxArcsLayer.appendChild(wrap);
+          }
+        }
+      }
+    }
+
     if (isHumanLoss) {
       sound.playDraw();
       triggerCallout(`${playerName(outcome.winner)}胜出`, 2);
       showToast(`🌱 ${playerName(outcome.winner)}险胜！差一点点就能翻盘啦，再来一局！`);
+      const okLossWait = await sleepToken(950, token);
+      if (dom.boardWrapper) dom.boardWrapper.classList.remove('chain-active');
+      if (dom.fxArcsLayer) dom.fxArcsLayer.innerHTML = '';
+      if (!okLossWait || !state.outcome) return;
     } else {
       if (modalCard) modalCard.classList.add('win-card');
       sound.playWin();
       shakeBoard(true);
       triggerCallout(winLabel, 3);
       spawnConfetti();
-      // 胜利棋盘核心也绽放金色庆贺涟漪
       const winners = [];
       for (let r = 0; r < BOARD_SIZE; r++) {
         for (let c = 0; c < BOARD_SIZE; c++) {
@@ -1432,23 +1463,37 @@ async function handleGameOver(outcome, token = state.animToken) {
         }
       }
       if (winners.length > 0) {
-        spawnChainRipple(winners.slice(0, 3), outcome.winner, 3);
+        spawnChainRipple(winners.slice(0, 4), outcome.winner, 3);
       }
-      showToast(`🏆 太棒了！${playerName(outcome.winner)}大获全胜！`);
-    }
+      const winToast = state.mode === 'ai'
+        ? `🏆 太棒了！你击败电脑大获全胜！`
+        : `🏆 太棒了！${playerName(outcome.winner)}大获全胜！`;
+      dom.statusBanner.textContent = winToast;
+      showToast(winToast);
 
-    // 先在棋盘上尽情欣赏 900ms 胜利欢呼与礼花，再弹出结算弹窗（期间再放一波彩带）
-    const okWait = await sleepToken(900, token);
-    if (dom.boardWrapper) dom.boardWrapper.classList.remove('chain-active');
-    if (!okWait || !state.outcome) return;
-    if (!isHumanLoss) {
+      // 第一段欣赏（700ms）后再次全屏放礼花 + 全员跳跃欢呼！
+      const okStage1 = await sleepToken(700, token);
+      if (!okStage1 || !state.outcome) {
+        if (dom.boardWrapper) dom.boardWrapper.classList.remove('chain-active');
+        if (dom.fxArcsLayer) dom.fxArcsLayer.innerHTML = '';
+        return;
+      }
+      triggerJoyHops(outcome.winner);
       spawnConfetti();
+      spawnMiniSparkles(32);
       sound.playPraise(2);
+
+      // 第二段欣赏（850ms）后再稳稳弹出胜利奖杯弹窗
+      const okStage2 = await sleepToken(850, token);
+      if (dom.boardWrapper) dom.boardWrapper.classList.remove('chain-active');
+      if (dom.fxArcsLayer) dom.fxArcsLayer.innerHTML = '';
+      if (!okStage2 || !state.outcome) return;
+      spawnConfetti();
     }
   } else {
     sound.playDraw();
     triggerCallout('旗鼓相当!', 2);
-    const okDraw = await sleepToken(650, token);
+    const okDraw = await sleepToken(750, token);
     if (!okDraw || !state.outcome) return;
   }
 
@@ -1711,6 +1756,7 @@ function startAmbientBlink() {
 // ==================== 事件绑定 ====================
 
 function bindEvents() {
+  document.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
   dom.btnUndo.addEventListener('click', () => { sound.unlock(); handleUndo(); });
   dom.dockUndo.addEventListener('click', () => { sound.unlock(); handleUndo(); });
   dom.btnHint.addEventListener('click', () => { sound.unlock(); handleHint(); });
