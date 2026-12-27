@@ -1,0 +1,1378 @@
+/**
+ * 和尚棋 — 主状态机、SVG/Canvas 四阶段慢动作动画与 UI 控制器
+ */
+
+import {
+  BOARD_SIZE,
+  EMPTY,
+  P1,
+  P2,
+  GAME_CONFIG,
+  getAllEdges,
+  createInitialBoard,
+  cloneBoard,
+  countPieces,
+  previewMovesForPiece,
+  applyMove,
+  getGameOutcome,
+  chooseAIMove,
+  runSelfCheck,
+} from './engine.js';
+import { sound } from './audio.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const BOARD_PAD = 72;
+const BOARD_STEP = (600 - BOARD_PAD * 2) / (BOARD_SIZE - 1); // 114
+const PIECE_R = 36;
+const STORAGE_KEY_SETTINGS = 'tjc_settings_v1';
+const STORAGE_KEY_BADGES = 'tjc_badges_v1';
+
+const PALETTE_META = {
+  classic: { label: '红黄经典', names: { [P1]: '红方', [P2]: '黄方' }, particle: { [P1]: '#ff6b6b', [P2]: '#ffd93d' } },
+  bw: { label: '黑白对弈', names: { [P1]: '黑方', [P2]: '白方' }, particle: { [P1]: '#cfd8e8', [P2]: '#fffdf5' } },
+  gem: { label: '蓝橙宝石', names: { [P1]: '蓝方', [P2]: '橙方' }, particle: { [P1]: '#54b4ff', [P2]: '#ffa94d' } },
+};
+
+const BADGE_DEFS = [
+  { id: 'sandwich', icon: '🥢', name: '夹击能手' },
+  { id: 'fork', icon: '⚡', name: '挑灯大师' },
+  { id: 'skewer', icon: '🍢', name: '一串到底' },
+  { id: 'chain', icon: '✨', name: '连环魔术师' },
+  { id: 'comeback', icon: '🏆', name: '逆风翻盘' },
+];
+
+const EDGES = getAllEdges();
+
+// ==================== 运行时状态 ====================
+
+const state = {
+  board: createInitialBoard(),
+  turn: P1,
+  pliesNoCapture: 0,
+  history: [],
+  mode: 'ai',          // 'pvp' | 'ai'
+  level: 'medium',     // 'easy' | 'medium' | 'hard'
+  humanPlayer: P1,     // 1 | 2
+  speed: 0.65,         // 默认慢动作赏析 0.65×
+  palette: 'classic',  // 'classic' | 'bw' | 'gem'
+  boardTheme: 'wood',  // 'forest' | 'wood' | 'paper' | 'starry'
+  pieceStyle: 'cute',  // 'cute' | 'minimal'
+  focusMode: false,
+  selected: null,      // [r, c] | null
+  movePreviews: [],    // 当前选中棋子的所有合法落点预览
+  hoverMoveKey: null,
+  hintMove: null,      // { from, to } | null
+  outcome: null,
+  minPiecesThisGame: { [P1]: 5, [P2]: 5 },
+  badges: {},
+  animating: false,
+  aiThinking: false,
+  animToken: 0,
+  pendingCommitBoard: null,
+  pendingCommitTurn: null,
+  pendingCommitPlies: null,
+};
+
+// DOM 缓存
+const dom = {};
+const pieceElements = new Map();
+let fxParticles = [];
+let fxRaf = null;
+let fxCtx = null;
+let toastTimer = null;
+let calloutTimer = null;
+let blinkTimer = null;
+
+// ==================== 工具函数 ====================
+
+function nodeXY(r, c) {
+  return {
+    x: BOARD_PAD + c * BOARD_STEP,
+    y: BOARD_PAD + r * BOARD_STEP,
+  };
+}
+
+function keyRC(r, c) {
+  return `${r},${c}`;
+}
+
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, String(v));
+  }
+  return el;
+}
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (['pvp', 'ai'].includes(s.mode)) state.mode = s.mode;
+      if (['easy', 'medium', 'hard'].includes(s.level)) state.level = s.level;
+      if (s.humanPlayer === P1 || s.humanPlayer === P2) state.humanPlayer = s.humanPlayer;
+      if ([0.65, 1, 1.8].includes(Number(s.speed))) state.speed = Number(s.speed);
+      if (PALETTE_META[s.palette]) state.palette = s.palette;
+      if (['forest', 'wood', 'paper', 'starry'].includes(s.boardTheme)) state.boardTheme = s.boardTheme;
+      if (['cute', 'minimal'].includes(s.pieceStyle)) state.pieceStyle = s.pieceStyle;
+    }
+  } catch {
+    // 忽略隐私模式下 storage 异常
+  }
+  try {
+    const rawB = localStorage.getItem(STORAGE_KEY_BADGES);
+    if (rawB) {
+      state.badges = JSON.parse(rawB) || {};
+    }
+  } catch {
+    state.badges = {};
+  }
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify({
+      mode: state.mode,
+      level: state.level,
+      humanPlayer: state.humanPlayer,
+      speed: state.speed,
+      palette: state.palette,
+      boardTheme: state.boardTheme,
+      pieceStyle: state.pieceStyle,
+    }));
+  } catch {
+    // ignore
+  }
+}
+
+function saveBadges() {
+  try {
+    localStorage.setItem(STORAGE_KEY_BADGES, JSON.stringify(state.badges));
+  } catch {
+    // ignore
+  }
+}
+
+function playerName(pid) {
+  return (PALETTE_META[state.palette] || PALETTE_META.classic).names[pid] || `玩家 ${pid}`;
+}
+
+function sleepToken(ms, token) {
+  const dur = Math.max(20, Math.round(ms));
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      resolve(token === state.animToken);
+    }, dur);
+  });
+}
+
+function showToast(text) {
+  if (!dom.toast) return;
+  dom.toast.textContent = text;
+  dom.toast.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    dom.toast.classList.remove('show');
+  }, 2200);
+}
+
+function unlockBadge(id) {
+  if (state.badges[id]) return;
+  const def = BADGE_DEFS.find((b) => b.id === id);
+  if (!def) return;
+  state.badges[id] = true;
+  saveBadges();
+  renderBadges();
+  sound.playBadge();
+  showToast(`解锁勋章：${def.icon} ${def.name}！`);
+}
+
+// ==================== 异步取消安全机制（animToken） ====================
+
+function cancelAsync({ commitPending = false } = {}) {
+  state.animToken += 1;
+  if (commitPending && state.pendingCommitBoard) {
+    state.board = state.pendingCommitBoard;
+    state.turn = state.pendingCommitTurn;
+    state.pliesNoCapture = state.pendingCommitPlies;
+    updateMinCounts();
+    state.outcome = getGameOutcome(state.board, state.turn, state.pliesNoCapture, GAME_CONFIG);
+  }
+  state.pendingCommitBoard = null;
+  state.pendingCommitTurn = null;
+  state.pendingCommitPlies = null;
+  state.animating = false;
+  state.aiThinking = false;
+  if (dom.fxArcsLayer) dom.fxArcsLayer.innerHTML = '';
+  if (dom.chainCallout) dom.chainCallout.classList.remove('show');
+}
+
+function updateMinCounts() {
+  const c = countPieces(state.board);
+  state.minPiecesThisGame[P1] = Math.min(state.minPiecesThisGame[P1], c[P1]);
+  state.minPiecesThisGame[P2] = Math.min(state.minPiecesThisGame[P2], c[P2]);
+}
+
+// ==================== Canvas 粒子与彩带特效 ====================
+
+function resizeFxCanvas() {
+  if (!dom.fxCanvas || !dom.boardWrapper) return;
+  const rect = dom.fxCanvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dom.fxCanvas.width = Math.max(1, Math.round(rect.width * dpr));
+  dom.fxCanvas.height = Math.max(1, Math.round(rect.height * dpr));
+  if (fxCtx) {
+    fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+}
+
+function ensureFxLoop() {
+  if (fxRaf) return;
+  const tick = () => {
+    if (!fxCtx || !dom.fxCanvas) {
+      fxRaf = null;
+      return;
+    }
+    const rect = dom.fxCanvas.getBoundingClientRect();
+    fxCtx.clearRect(0, 0, rect.width, rect.height);
+
+    const alive = [];
+    for (const p of fxParticles) {
+      p.life -= p.decay;
+      if (p.life <= 0) continue;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += p.gravity;
+      p.rot += p.vrot;
+
+      fxCtx.save();
+      fxCtx.globalAlpha = Math.max(0, Math.min(1, p.life));
+      fxCtx.translate(p.x, p.y);
+      fxCtx.rotate(p.rot);
+      fxCtx.fillStyle = p.color;
+
+      if (p.shape === 'ring') {
+        const radius = p.size * (1.8 - p.life);
+        fxCtx.strokeStyle = p.color;
+        fxCtx.lineWidth = Math.max(1, 3 * p.life);
+        fxCtx.beginPath();
+        fxCtx.arc(0, 0, radius, 0, Math.PI * 2);
+        fxCtx.stroke();
+      } else if (p.shape === 'confetti') {
+        fxCtx.fillRect(-p.size * 0.6, -p.size * 0.35, p.size * 1.2, p.size * 0.7);
+      } else {
+        // 星星菱形
+        const s = p.size * (0.6 + 0.4 * p.life);
+        fxCtx.beginPath();
+        fxCtx.moveTo(0, -s);
+        fxCtx.lineTo(s * 0.45, -s * 0.45);
+        fxCtx.lineTo(s, 0);
+        fxCtx.lineTo(s * 0.45, s * 0.45);
+        fxCtx.lineTo(0, s);
+        fxCtx.lineTo(-s * 0.45, s * 0.45);
+        fxCtx.lineTo(-s, 0);
+        fxCtx.lineTo(-s * 0.45, -s * 0.45);
+        fxCtx.closePath();
+        fxCtx.fill();
+      }
+      fxCtx.restore();
+      alive.push(p);
+    }
+    fxParticles = alive;
+
+    if (fxParticles.length > 0) {
+      fxRaf = requestAnimationFrame(tick);
+    } else {
+      fxRaf = null;
+    }
+  };
+  fxRaf = requestAnimationFrame(tick);
+}
+
+function spawnCaptureBurst(r, c, mover, waveIndex = 1) {
+  if (!dom.fxCanvas) return;
+  const rect = dom.fxCanvas.getBoundingClientRect();
+  const pt = nodeXY(r, c);
+  const cx = (pt.x / 600) * rect.width;
+  const cy = (pt.y / 600) * rect.height;
+  const mainColor = (PALETTE_META[state.palette] || PALETTE_META.classic).particle[mover];
+  const palette = [mainColor, '#fff6c2', '#ffae42'];
+  const count = 12 + Math.min(waveIndex - 1, 4) * 6;
+
+  fxParticles.push({
+    x: cx,
+    y: cy,
+    vx: 0,
+    vy: 0,
+    gravity: 0,
+    rot: 0,
+    vrot: 0,
+    size: rect.width * 0.068,
+    color: mainColor,
+    life: 1,
+    decay: 0.045,
+    shape: 'ring',
+  });
+
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+    const speed = 1.6 + Math.random() * 3.4 + (waveIndex - 1) * 0.4;
+    fxParticles.push({
+      x: cx,
+      y: cy,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      gravity: 0.05,
+      rot: Math.random() * Math.PI,
+      vrot: (Math.random() - 0.5) * 0.2,
+      size: 5 + Math.random() * 5,
+      color: palette[i % palette.length],
+      life: 1,
+      decay: 0.025 + Math.random() * 0.018,
+      shape: 'star',
+    });
+  }
+  ensureFxLoop();
+}
+
+function spawnConfetti() {
+  if (!dom.fxCanvas) return;
+  const rect = dom.fxCanvas.getBoundingClientRect();
+  const colors = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#ff924c', '#ffffff'];
+  for (let i = 0; i < 90; i++) {
+    fxParticles.push({
+      x: Math.random() * rect.width,
+      y: -10 - Math.random() * 80,
+      vx: (Math.random() - 0.5) * 3.2,
+      vy: 1.8 + Math.random() * 3.4,
+      gravity: 0.04,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.22,
+      size: 6 + Math.random() * 6,
+      color: colors[i % colors.length],
+      life: 1.2 + Math.random() * 0.5,
+      decay: 0.008 + Math.random() * 0.006,
+      shape: 'confetti',
+    });
+  }
+  ensureFxLoop();
+}
+
+// ==================== SVG 棋盘与棋子渲染 ====================
+
+function buildBoardStatic() {
+  const svg = dom.boardSvg;
+  svg.innerHTML = '';
+
+  const defs = svgEl('defs');
+  defs.innerHTML = `
+    <radialGradient id="grad-p1" cx="32%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="var(--p1-light)" />
+      <stop offset="56%" stop-color="var(--p1-main)" />
+      <stop offset="100%" stop-color="var(--p1-dark)" />
+    </radialGradient>
+    <radialGradient id="grad-p2" cx="32%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="var(--p2-light)" />
+      <stop offset="56%" stop-color="var(--p2-main)" />
+      <stop offset="100%" stop-color="var(--p2-dark)" />
+    </radialGradient>
+  `;
+  svg.appendChild(defs);
+
+  // 1. 棋盘线条层
+  const linesLayer = svgEl('g', { id: 'layer-lines' });
+  for (const edge of EDGES) {
+    const a = nodeXY(edge.from[0], edge.from[1]);
+    const b = nodeXY(edge.to[0], edge.to[1]);
+    linesLayer.appendChild(svgEl('line', {
+      x1: a.x,
+      y1: a.y,
+      x2: b.x,
+      y2: b.y,
+      class: edge.type === 'orthogonal' ? 'board-edge-ortho' : 'board-edge-diag',
+    }));
+  }
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const { x, y } = nodeXY(r, c);
+      linesLayer.appendChild(svgEl('circle', { cx: x, cy: y, r: 9.5, class: 'board-node-ring' }));
+      linesLayer.appendChild(svgEl('circle', { cx: x, cy: y, r: 4.5, class: 'board-node-dot' }));
+    }
+  }
+  svg.appendChild(linesLayer);
+
+  // 2. 落点提示 / 预判弧线 / 能量弧线 / 棋子 / 触控热区层
+  dom.movesLayer = svgEl('g', { id: 'layer-moves' });
+  dom.previewArcsLayer = svgEl('g', { id: 'layer-preview-arcs' });
+  dom.piecesLayer = svgEl('g', { id: 'layer-pieces' });
+  dom.fxArcsLayer = svgEl('g', { id: 'layer-fx-arcs' });
+  dom.hitLayer = svgEl('g', { id: 'layer-hit' });
+
+  svg.appendChild(dom.movesLayer);
+  svg.appendChild(dom.previewArcsLayer);
+  svg.appendChild(dom.piecesLayer);
+  svg.appendChild(dom.fxArcsLayer);
+  svg.appendChild(dom.hitLayer);
+
+  // 放大触控热区（r = 44）
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const { x, y } = nodeXY(r, c);
+      const hit = svgEl('circle', {
+        cx: x,
+        cy: y,
+        r: 44,
+        class: 'cell-hitbox',
+        'data-r': r,
+        'data-c': c,
+      });
+      hit.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sound.unlock();
+        handleCellTap(r, c);
+      });
+      hit.addEventListener('pointerenter', () => handleCellHover(r, c));
+      hit.addEventListener('pointerleave', () => handleCellHover(null, null));
+      dom.hitLayer.appendChild(hit);
+    }
+  }
+}
+
+function createFaceMarkup(pid, mood = 'normal') {
+  const stroke = pid === P1 ? 'var(--p1-face)' : 'var(--p2-face)';
+  if (mood === 'panic') {
+    return `
+      <g class="piece-face" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" fill="none">
+        <path d="M-15 -8 L-7 -2 M-7 -8 L-15 -2" />
+        <path d="M7 -8 L15 -2 M15 -8 L7 -2" />
+        <ellipse cx="0" cy="10" rx="6" ry="7" fill="${stroke}" fill-opacity="0.22" />
+        <path d="M18 -14 C23 -7, 23 -1, 18 -1 C13 -1, 13 -7, 18 -14 Z" fill="#63d2ff" stroke="none" />
+      </g>
+    `;
+  }
+  if (mood === 'happy') {
+    return `
+      <g class="piece-face" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round" fill="none">
+        <path d="M-15 -4 Q-10 -11 -5 -4" />
+        <path d="M5 -4 Q10 -11 15 -4" />
+        <path d="M-10 7 Q0 17 10 7" />
+      </g>
+    `;
+  }
+  if (mood === 'dizzy') {
+    return `
+      <g class="piece-face" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round" fill="none">
+        <circle cx="-10" cy="-4" r="4.5" />
+        <circle cx="10" cy="-4" r="4.5" />
+        <path d="M-9 10 Q-4 5 0 10 Q4 15 9 10" />
+      </g>
+    `;
+  }
+  if (mood === 'blink') {
+    return `
+      <g class="piece-face" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round" fill="none">
+        <line x1="-14" y1="-4" x2="-6" y2="-4" />
+        <line x1="6" y1="-4" x2="14" y2="-4" />
+        <path d="M-8 8 Q0 13 8 8" />
+      </g>
+    `;
+  }
+  // normal
+  return `
+    <g class="piece-face" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round" fill="${stroke}">
+      <circle cx="-10" cy="-4" r="3.4" stroke="none" />
+      <circle cx="10" cy="-4" r="3.4" stroke="none" />
+      <circle cx="-11.2" cy="-5.3" r="1.2" fill="#ffffff" stroke="none" opacity="0.9" />
+      <circle cx="8.8" cy="-5.3" r="1.2" fill="#ffffff" stroke="none" opacity="0.9" />
+      <path d="M-7.5 8 Q0 13.5 7.5 8" fill="none" />
+    </g>
+  `;
+}
+
+function buildPieceNode(r, c, pid, mood = 'normal') {
+  const { x, y } = nodeXY(r, c);
+  const g = svgEl('g', {
+    class: 'piece-group',
+    transform: `translate(${x}, ${y})`,
+    'data-r': r,
+    'data-c': c,
+    'data-pid': pid,
+  });
+
+  const rimColor = pid === P1 ? 'var(--p1-rim)' : 'var(--p2-rim)';
+  const strokeColor = pid === P1 ? 'var(--p1-stroke)' : 'var(--p2-stroke)';
+  const grad = pid === P1 ? 'url(#grad-p1)' : 'url(#grad-p2)';
+
+  const faceHtml = state.pieceStyle === 'cute' ? createFaceMarkup(pid, mood) : '';
+
+  g.innerHTML = `
+    <circle class="piece-select-ring" cx="0" cy="0" r="${PIECE_R + 7}" />
+    <g class="piece-body">
+      <ellipse class="piece-shadow" cx="0" cy="6" rx="${PIECE_R - 1}" ry="${PIECE_R - 3}" />
+      <circle cx="0" cy="0" r="${PIECE_R}" fill="${grad}" stroke="${strokeColor}" stroke-width="3" />
+      <circle cx="0" cy="0" r="${PIECE_R - 4.5}" fill="none" stroke="${rimColor}" stroke-width="1.8" opacity="0.58" />
+      <ellipse cx="-10" cy="-14" rx="12" ry="6" fill="#ffffff" opacity="0.28" transform="rotate(-24 -10 -14)" />
+      ${faceHtml}
+    </g>
+  `;
+  return g;
+}
+
+function renderPieces() {
+  dom.piecesLayer.innerHTML = '';
+  pieceElements.clear();
+
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const pid = state.board[r][c];
+      if (pid === EMPTY) continue;
+      const node = buildPieceNode(r, c, pid);
+      if (state.selected && state.selected[0] === r && state.selected[1] === c) {
+        node.classList.add('selected');
+      }
+      dom.piecesLayer.appendChild(node);
+      pieceElements.set(keyRC(r, c), node);
+    }
+  }
+}
+
+function setPieceMood(r, c, pid, mood) {
+  if (state.pieceStyle !== 'cute') return;
+  const el = pieceElements.get(keyRC(r, c));
+  if (!el) return;
+  const body = el.querySelector('.piece-body');
+  if (!body) return;
+  const old = body.querySelector('.piece-face');
+  if (old) old.remove();
+  body.insertAdjacentHTML('beforeend', createFaceMarkup(pid, mood));
+}
+
+function renderMoveHints() {
+  dom.movesLayer.innerHTML = '';
+  dom.previewArcsLayer.innerHTML = '';
+
+  // 新手向导呼吸光圈
+  if (state.hintMove && !state.animating && !state.outcome) {
+    const f = nodeXY(state.hintMove.from[0], state.hintMove.from[1]);
+    const t = nodeXY(state.hintMove.to[0], state.hintMove.to[1]);
+    dom.movesLayer.appendChild(svgEl('circle', { cx: f.x, cy: f.y, r: PIECE_R + 9, class: 'hint-ring' }));
+    dom.movesLayer.appendChild(svgEl('circle', { cx: t.x, cy: t.y, r: 22, class: 'hint-ring' }));
+  }
+
+  if (!state.selected || state.animating) return;
+
+  for (const mv of state.movePreviews) {
+    const { x, y } = nodeXY(mv.to[0], mv.to[1]);
+    if (mv.totalCaptured > 0) {
+      dom.movesLayer.appendChild(svgEl('circle', {
+        cx: x,
+        cy: y,
+        r: 22,
+        class: 'move-capture-ring',
+      }));
+      dom.movesLayer.appendChild(svgEl('circle', {
+        cx: x + 17,
+        cy: y - 17,
+        r: 12,
+        class: 'preview-count-badge',
+      }));
+      const txt = svgEl('text', { x: x + 17, y: y - 16.5, class: 'preview-count-text' });
+      txt.textContent = `+${mv.totalCaptured}`;
+      dom.movesLayer.appendChild(txt);
+    } else {
+      dom.movesLayer.appendChild(svgEl('circle', {
+        cx: x,
+        cy: y,
+        r: 11,
+        class: 'move-dot',
+      }));
+    }
+  }
+
+  // 悬停预览即将产生的夹/挑/串关系
+  if (state.hoverMoveKey) {
+    const mv = state.movePreviews.find((m) => keyRC(m.to[0], m.to[1]) === state.hoverMoveKey);
+    if (mv && mv.waves.length > 0) {
+      const firstWave = mv.waves[0];
+      for (const item of firstWave.items) {
+        const tgt = nodeXY(item.target[0], item.target[1]);
+        for (const src of item.sources) {
+          const s = nodeXY(src[0], src[1]);
+          dom.previewArcsLayer.appendChild(svgEl('line', {
+            x1: s.x,
+            y1: s.y,
+            x2: tgt.x,
+            y2: tgt.y,
+            class: 'preview-arc',
+          }));
+        }
+      }
+    }
+  }
+}
+
+function drawEnergyArcsForWave(wave) {
+  dom.fxArcsLayer.innerHTML = '';
+  const badgesToDraw = [];
+
+  for (const item of wave.items) {
+    const tgt = nodeXY(item.target[0], item.target[1]);
+    const label = item.types.join('·');
+
+    for (const src of item.sources) {
+      const s = nodeXY(src[0], src[1]);
+      const mx = (s.x + tgt.x) / 2;
+      const my = (s.y + tgt.y) / 2;
+      const dx = tgt.x - s.x;
+      const dy = tgt.y - s.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const curve = 18;
+      const cx = mx + nx * curve;
+      const cy = my + ny * curve;
+
+      dom.fxArcsLayer.appendChild(svgEl('path', {
+        d: `M ${s.x} ${s.y} Q ${cx} ${cy} ${tgt.x} ${tgt.y}`,
+        class: 'energy-arc',
+      }));
+    }
+
+    // 徽章放在被吃目标上方，避免多条弧线重叠难以辨认
+    badgesToDraw.push({ x: tgt.x, y: tgt.y - PIECE_R - 8, label });
+  }
+
+  for (const b of badgesToDraw) {
+    const bg = svgEl('rect', {
+      x: b.x - (b.label.length > 1 ? 26 : 16),
+      y: b.y - 14,
+      width: b.label.length > 1 ? 52 : 32,
+      height: 28,
+      rx: 14,
+      class: 'type-badge-bg',
+    });
+    const txt = svgEl('text', {
+      x: b.x,
+      y: b.y + 0.5,
+      class: 'type-badge-text',
+    });
+    txt.textContent = b.label;
+    dom.fxArcsLayer.appendChild(bg);
+    dom.fxArcsLayer.appendChild(txt);
+  }
+}
+
+function triggerCallout(text) {
+  if (!dom.chainCallout) return;
+  dom.chainCallout.textContent = text;
+  dom.chainCallout.classList.remove('show');
+  // 强制重排以重新触发关键帧动画
+  void dom.chainCallout.offsetWidth;
+  dom.chainCallout.classList.add('show');
+  if (calloutTimer) clearTimeout(calloutTimer);
+  calloutTimer = setTimeout(() => {
+    dom.chainCallout.classList.remove('show');
+  }, 700);
+}
+
+function shakeBoard() {
+  if (!dom.boardWrapper) return;
+  dom.boardWrapper.classList.remove('shake');
+  void dom.boardWrapper.offsetWidth;
+  dom.boardWrapper.classList.add('shake');
+}
+
+// ==================== 四阶段慢动作演出 ====================
+
+async function animateMoveAndWaves(result, token) {
+  const speed = state.speed || 0.65;
+  const mover = result.mover;
+  const opp = 3 - mover;
+  const [fr, fc] = result.from;
+  const [tr, tc] = result.to;
+
+  // 阶段 1：沿真实路径滑行（260~420ms ÷ speed）
+  const distSteps = Math.max(1, Math.max(Math.abs(tr - fr), Math.abs(tc - fc)));
+  const slideBase = Math.min(420, 220 + distSteps * 50);
+  const slideMs = Math.round(slideBase / speed);
+
+  const pieceEl = pieceElements.get(keyRC(fr, fc));
+  const startPt = nodeXY(fr, fc);
+  const endPt = nodeXY(tr, tc);
+
+  sound.playSlide();
+  if (pieceEl) {
+    pieceEl.classList.remove('selected');
+    dom.piecesLayer.appendChild(pieceEl); // 置顶渲染
+
+    await new Promise((resolve) => {
+      const startTime = performance.now();
+      const step = (now) => {
+        if (token !== state.animToken) {
+          resolve(false);
+          return;
+        }
+        const t = Math.min(1, (now - startTime) / slideMs);
+        const ease = 1 - Math.pow(1 - t, 3);
+        const x = startPt.x + (endPt.x - startPt.x) * ease;
+        const y = startPt.y + (endPt.y - startPt.y) * ease;
+        pieceEl.setAttribute('transform', `translate(${x}, ${y})`);
+        if (t < 1) {
+          requestAnimationFrame(step);
+        } else {
+          resolve(true);
+        }
+      };
+      requestAnimationFrame(step);
+    });
+    if (token !== state.animToken) return false;
+
+    pieceElements.delete(keyRC(fr, fc));
+    pieceEl.setAttribute('data-r', tr);
+    pieceEl.setAttribute('data-c', tc);
+    pieceEl.classList.add('placed');
+    pieceElements.set(keyRC(tr, tc), pieceEl);
+  }
+
+  sound.playPlace();
+
+  // 更新临时移动后棋盘
+  state.board = cloneBoard(result.movedBoard);
+
+  // 无吃子：短停顿后结束
+  if (result.waves.length === 0) {
+    return token === state.animToken;
+  }
+
+  // 多波次吃子连环演出
+  for (let wIdx = 0; wIdx < result.waves.length; wIdx++) {
+    if (token !== state.animToken) return false;
+    const wave = result.waves[wIdx];
+
+    // 阶段 4 前置（第 2 波起）：连环波次蓄力停顿（550ms ÷ speed）
+    if (wIdx > 0) {
+      shakeBoard();
+      triggerCallout(`连环 ×${wIdx + 1}!`);
+      sound.playChain(wIdx + 1);
+      const okPause = await sleepToken(550 / speed, token);
+      if (!okPause) return false;
+    }
+
+    // 阶段 2：锁敌蓄力预警（500ms ÷ speed）
+    drawEnergyArcsForWave(wave);
+    sound.playLock(wIdx + 1);
+
+    for (const item of wave.items) {
+      const [cr, cc] = item.target;
+      const targetEl = pieceElements.get(keyRC(cr, cc));
+      if (targetEl) {
+        targetEl.classList.add('tremble');
+        setPieceMood(cr, cc, opp, 'panic');
+      }
+      if (item.types.includes('夹')) unlockBadge('sandwich');
+      if (item.types.includes('挑')) unlockBadge('fork');
+      if (item.types.includes('串')) unlockBadge('skewer');
+    }
+    if (wIdx >= 1) unlockBadge('chain');
+
+    const okLock = await sleepToken(500 / speed, token);
+    if (!okLock) return false;
+
+    // 阶段 3：逐个翻转转化（间隔 240ms ÷ speed）
+    for (let i = 0; i < wave.items.length; i++) {
+      if (token !== state.animToken) return false;
+      const item = wave.items[i];
+      const [cr, cc] = item.target;
+      const oldEl = pieceElements.get(keyRC(cr, cc));
+      if (oldEl) {
+        oldEl.classList.remove('tremble');
+        oldEl.classList.add('flipping');
+        setPieceMood(cr, cc, opp, 'dizzy');
+      }
+      sound.playFlip(i, wIdx + 1);
+
+      const okHalf = await sleepToken(110 / speed, token);
+      if (!okHalf) return false;
+
+      // 翻面替换为新阵营棋子（开心表情）
+      state.board[cr][cc] = mover;
+      const newEl = buildPieceNode(cr, cc, mover, 'happy');
+      newEl.classList.add('flipping');
+      if (oldEl && oldEl.parentNode) {
+        oldEl.parentNode.replaceChild(newEl, oldEl);
+      } else {
+        dom.piecesLayer.appendChild(newEl);
+      }
+      pieceElements.set(keyRC(cr, cc), newEl);
+      spawnCaptureBurst(cr, cc, mover, wIdx + 1);
+      updateHUD();
+
+      const okStep = await sleepToken(130 / speed, token);
+      if (!okStep) return false;
+    }
+
+    dom.fxArcsLayer.innerHTML = '';
+  }
+
+  return token === state.animToken;
+}
+
+// ==================== 回合执行与 AI 调度 ====================
+
+async function executeMove(move) {
+  if (state.animating || state.outcome) return;
+
+  // 保存悔棋快照
+  state.history.push({
+    board: cloneBoard(state.board),
+    turn: state.turn,
+    pliesNoCapture: state.pliesNoCapture,
+    minPiecesThisGame: { ...state.minPiecesThisGame },
+  });
+
+  state.selected = null;
+  state.movePreviews = [];
+  state.hoverMoveKey = null;
+  state.hintMove = null;
+  renderMoveHints();
+
+  const mover = state.turn;
+  const result = applyMove(state.board, move, mover, GAME_CONFIG);
+  const nextTurn = 3 - mover;
+  const nextPlies = result.totalCaptured > 0 ? 0 : state.pliesNoCapture + 1;
+
+  state.pendingCommitBoard = result.finalBoard;
+  state.pendingCommitTurn = nextTurn;
+  state.pendingCommitPlies = nextPlies;
+  state.animating = true;
+  state.aiThinking = false;
+  const token = ++state.animToken;
+  updateHUD();
+
+  const finished = await animateMoveAndWaves(result, token);
+  if (!finished) return;
+
+  // 提交最终状态
+  state.board = result.finalBoard;
+  state.turn = nextTurn;
+  state.pliesNoCapture = nextPlies;
+  state.pendingCommitBoard = null;
+  state.pendingCommitTurn = null;
+  state.pendingCommitPlies = null;
+  state.animating = false;
+
+  updateMinCounts();
+  state.outcome = getGameOutcome(state.board, state.turn, state.pliesNoCapture, GAME_CONFIG);
+
+  renderPieces();
+  renderMoveHints();
+  updateHUD();
+
+  if (state.outcome) {
+    handleGameOver(state.outcome);
+    return;
+  }
+
+  maybeTriggerAI();
+}
+
+function maybeTriggerAI() {
+  if (state.outcome || state.animating) return;
+  if (state.mode !== 'ai') return;
+  if (state.turn === state.humanPlayer) return;
+
+  state.aiThinking = true;
+  const token = ++state.animToken;
+  updateHUD();
+
+  // 预留一帧让 UI 绘制“思考中”提示
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      if (token !== state.animToken) return;
+      const move = chooseAIMove(state.board, state.turn, state.level);
+      state.aiThinking = false;
+      if (token !== state.animToken) return;
+      if (!move) {
+        state.outcome = getGameOutcome(state.board, state.turn, state.pliesNoCapture, GAME_CONFIG);
+        updateHUD();
+        if (state.outcome) handleGameOver(state.outcome);
+        return;
+      }
+      executeMove(move);
+    }, 180);
+  });
+}
+
+function handleGameOver(outcome) {
+  if (outcome.winner === P1 || outcome.winner === P2) {
+    if (state.minPiecesThisGame[outcome.winner] <= 3) {
+      unlockBadge('comeback');
+    }
+    sound.playWin();
+    spawnConfetti();
+  } else {
+    sound.playDraw();
+  }
+
+  const emojiEl = document.getElementById('result-emoji');
+  const titleEl = document.getElementById('result-title');
+  const msgEl = document.getElementById('result-message');
+
+  if (outcome.winner === 0) {
+    emojiEl.textContent = '🤝';
+    titleEl.textContent = '旗鼓相当，平局！';
+    msgEl.textContent = '双方势均力敌，达成友好平手。再来一局试试新策略吧！';
+  } else if (state.mode === 'ai' && outcome.winner !== state.humanPlayer) {
+    emojiEl.textContent = '🌱';
+    titleEl.textContent = `${playerName(outcome.winner)}获胜`;
+    msgEl.textContent = '差一点点就赢啦！记住“夹、挑、串”和连环时机，下一局一定能翻盘！';
+  } else {
+    const reasonText = outcome.reason === 'blocked'
+      ? '对方已无路可走'
+      : outcome.reason === 'score_limit'
+        ? '达到回合上限，按子数胜出'
+        : '成功转化对方全部棋子';
+    emojiEl.textContent = '🎉';
+    titleEl.textContent = `${playerName(outcome.winner)}大获全胜！`;
+    msgEl.textContent = `${reasonText}！比分 ${outcome.counts[P1]} : ${outcome.counts[P2]}。`;
+  }
+
+  openModal('modal-result');
+}
+
+// ==================== 玩家交互 ====================
+
+function isHumanTurn() {
+  if (state.outcome || state.animating || state.aiThinking) return false;
+  if (state.mode === 'ai' && state.turn !== state.humanPlayer) return false;
+  return true;
+}
+
+function handleCellTap(r, c) {
+  if (!isHumanTurn()) return;
+  const pid = state.board[r][c];
+
+  // 点击己方棋子：选中并预览合法落点
+  if (pid === state.turn) {
+    if (state.selected && state.selected[0] === r && state.selected[1] === c) {
+      state.selected = null;
+      state.movePreviews = [];
+      state.hoverMoveKey = null;
+    } else {
+      state.selected = [r, c];
+      state.movePreviews = previewMovesForPiece(state.board, r, c, GAME_CONFIG);
+      state.hoverMoveKey = null;
+      sound.playSelect();
+    }
+    renderPieces();
+    renderMoveHints();
+    return;
+  }
+
+  // 点击空位：若为合法落点则执行移动
+  if (state.selected && pid === EMPTY) {
+    const mv = state.movePreviews.find((m) => m.to[0] === r && m.to[1] === c);
+    if (mv) {
+      executeMove(mv);
+      return;
+    }
+  }
+}
+
+function handleCellHover(r, c) {
+  if (!state.selected || state.animating) {
+    if (state.hoverMoveKey !== null) {
+      state.hoverMoveKey = null;
+      dom.previewArcsLayer.innerHTML = '';
+    }
+    return;
+  }
+  const nextKey = r !== null ? keyRC(r, c) : null;
+  if (nextKey === state.hoverMoveKey) return;
+  state.hoverMoveKey = nextKey;
+  renderMoveHints();
+}
+
+function handleUndo() {
+  if (state.history.length === 0) return;
+  cancelAsync({ commitPending: false });
+
+  // 人机模式下优先退回人类回合
+  let target = state.history.pop();
+  if (state.mode === 'ai' && state.history.length > 0 && target.turn !== state.humanPlayer) {
+    target = state.history.pop();
+  }
+
+  state.board = cloneBoard(target.board);
+  state.turn = target.turn;
+  state.pliesNoCapture = target.pliesNoCapture;
+  state.minPiecesThisGame = { ...target.minPiecesThisGame };
+  state.selected = null;
+  state.movePreviews = [];
+  state.hoverMoveKey = null;
+  state.hintMove = null;
+  state.outcome = null;
+  closeModal('modal-result');
+
+  renderPieces();
+  renderMoveHints();
+  updateHUD();
+  showToast('已悔棋');
+}
+
+function handleRestart() {
+  cancelAsync({ commitPending: false });
+  state.board = createInitialBoard();
+  state.turn = P1;
+  state.pliesNoCapture = 0;
+  state.history = [];
+  state.selected = null;
+  state.movePreviews = [];
+  state.hoverMoveKey = null;
+  state.hintMove = null;
+  state.outcome = null;
+  state.minPiecesThisGame = { [P1]: 5, [P2]: 5 };
+  closeModal('modal-result');
+
+  renderPieces();
+  renderMoveHints();
+  updateHUD();
+  maybeTriggerAI();
+}
+
+function handleHint() {
+  if (!isHumanTurn()) return;
+  const best = chooseAIMove(state.board, state.turn, 'medium');
+  if (!best) return;
+  state.hintMove = best;
+  state.selected = best.from;
+  state.movePreviews = previewMovesForPiece(state.board, best.from[0], best.from[1], GAME_CONFIG);
+  state.hoverMoveKey = keyRC(best.to[0], best.to[1]);
+  sound.playSelect();
+  renderPieces();
+  renderMoveHints();
+  showToast('绿色光圈是最推荐的走法！');
+}
+
+// ==================== UI 同步与装扮切换 ====================
+
+function applyVisualAttrs() {
+  const root = document.documentElement;
+  root.setAttribute('data-board', state.boardTheme);
+  root.setAttribute('data-palette', state.palette);
+  root.setAttribute('data-piece-style', state.pieceStyle);
+  dom.app.classList.toggle('focus-mode', state.focusMode);
+  setTimeout(resizeFxCanvas, 240);
+}
+
+function syncActiveButtons() {
+  document.querySelectorAll('[data-mode]').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-mode') === state.mode);
+  });
+  document.querySelectorAll('[data-level]').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-level') === state.level);
+  });
+  document.querySelectorAll('[data-human]').forEach((b) => {
+    b.classList.toggle('active', Number(b.getAttribute('data-human')) === state.humanPlayer);
+  });
+  document.querySelectorAll('[data-speed]').forEach((b) => {
+    b.classList.toggle('active', Number(b.getAttribute('data-speed')) === state.speed);
+  });
+  document.querySelectorAll('[data-palette]').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-palette') === state.palette);
+  });
+  document.querySelectorAll('[data-board]').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-board') === state.boardTheme);
+  });
+  document.querySelectorAll('[data-piece-style]').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-piece-style') === state.pieceStyle);
+  });
+
+  const aiOpts = document.getElementById('ai-options');
+  if (aiOpts) aiOpts.style.display = state.mode === 'ai' ? '' : 'none';
+  if (dom.btnFocus) dom.btnFocus.classList.toggle('active', state.focusMode);
+  if (dom.btnMute) dom.btnMute.textContent = sound.isMuted() ? '🔇' : '🔊';
+}
+
+function renderBadges() {
+  const html = BADGE_DEFS.map((b) => {
+    const unlocked = Boolean(state.badges[b.id]);
+    return `<div class="badge-item ${unlocked ? 'unlocked' : ''}" title="${b.name}">
+      <span class="badge-icon">${b.icon}</span>
+      <span>${b.name}</span>
+    </div>`;
+  }).join('');
+  if (dom.badgeGrid) dom.badgeGrid.innerHTML = html;
+  if (dom.badgeGridModal) dom.badgeGridModal.innerHTML = html;
+  const count = BADGE_DEFS.filter((b) => state.badges[b.id]).length;
+  if (dom.badgeCountLabel) dom.badgeCountLabel.textContent = `${count} / ${BADGE_DEFS.length}`;
+}
+
+function updateHUD() {
+  const counts = countPieces(state.board);
+  dom.nameP1.textContent = playerName(P1);
+  dom.nameP2.textContent = playerName(P2);
+  dom.countP1.textContent = counts[P1];
+  dom.countP2.textContent = counts[P2];
+
+  dom.pillP1.classList.toggle('active', state.turn === P1 && !state.outcome);
+  dom.pillP2.classList.toggle('active', state.turn === P2 && !state.outcome);
+
+  const canUndo = state.history.length > 0;
+  dom.btnUndo.disabled = !canUndo;
+  dom.dockUndo.disabled = !canUndo;
+  dom.btnHint.disabled = !isHumanTurn();
+  dom.dockHint.disabled = !isHumanTurn();
+
+  dom.statusBanner.classList.toggle('thinking', state.aiThinking);
+  if (state.outcome) {
+    dom.statusBanner.textContent = state.outcome.winner === 0
+      ? '本局平局'
+      : `${playerName(state.outcome.winner)}获胜！`;
+  } else if (state.aiThinking) {
+    dom.statusBanner.textContent = `${playerName(state.turn)}正在思考`;
+  } else if (state.animating) {
+    dom.statusBanner.textContent = '✨ 连环转化演绎中…';
+  } else {
+    dom.statusBanner.textContent = `轮到 ${playerName(state.turn)} 落子`;
+  }
+}
+
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.add('open');
+}
+
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.remove('open');
+}
+
+function startAmbientBlink() {
+  if (blinkTimer) clearInterval(blinkTimer);
+  blinkTimer = setInterval(() => {
+    if (state.animating || state.pieceStyle !== 'cute') return;
+    const keys = Array.from(pieceElements.keys());
+    if (keys.length === 0) return;
+    const pick = keys[Math.floor(Math.random() * keys.length)];
+    const [r, c] = pick.split(',').map(Number);
+    const pid = state.board[r]?.[c];
+    if (pid !== P1 && pid !== P2) return;
+    setPieceMood(r, c, pid, 'blink');
+    setTimeout(() => {
+      if (!state.animating && state.board[r]?.[c] === pid) {
+        setPieceMood(r, c, pid, 'normal');
+      }
+    }, 150);
+  }, 2400);
+}
+
+// ==================== 事件绑定 ====================
+
+function bindEvents() {
+  dom.btnUndo.addEventListener('click', () => { sound.unlock(); handleUndo(); });
+  dom.dockUndo.addEventListener('click', () => { sound.unlock(); handleUndo(); });
+  dom.btnHint.addEventListener('click', () => { sound.unlock(); handleHint(); });
+  dom.dockHint.addEventListener('click', () => { sound.unlock(); handleHint(); });
+  dom.btnRestart.addEventListener('click', () => { sound.unlock(); handleRestart(); });
+  dom.dockRestart.addEventListener('click', () => { sound.unlock(); handleRestart(); });
+  document.getElementById('btn-result-restart').addEventListener('click', () => { sound.unlock(); handleRestart(); });
+  document.getElementById('btn-result-review').addEventListener('click', () => closeModal('modal-result'));
+
+  dom.btnTutorial.addEventListener('click', () => openModal('modal-tutorial'));
+  dom.btnTutorialTop.addEventListener('click', () => openModal('modal-tutorial'));
+  dom.dockTutorial.addEventListener('click', () => openModal('modal-tutorial'));
+
+  dom.btnSettingsMobile.addEventListener('click', () => openModal('modal-settings'));
+  dom.dockSettings.addEventListener('click', () => openModal('modal-settings'));
+
+  dom.btnFocus.addEventListener('click', () => {
+    state.focusMode = !state.focusMode;
+    applyVisualAttrs();
+    syncActiveButtons();
+  });
+
+  dom.btnMute.addEventListener('click', () => {
+    sound.setMuted(!sound.isMuted());
+    if (!sound.isMuted()) sound.unlock();
+    syncActiveButtons();
+    showToast(sound.isMuted() ? '已静音' : '音效已开启');
+  });
+
+  // 模式 / 难度 / 先后手 / 速度 / 配色 / 主题 / 风格
+  document.querySelectorAll('[data-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = btn.getAttribute('data-mode');
+      if (m === state.mode) return;
+      state.mode = m;
+      saveSettings();
+      syncActiveButtons();
+      handleRestart();
+    });
+  });
+
+  document.querySelectorAll('[data-level]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.level = btn.getAttribute('data-level');
+      saveSettings();
+      syncActiveButtons();
+      if (state.animating) {
+        cancelAsync({ commitPending: true });
+        renderPieces();
+        renderMoveHints();
+        updateHUD();
+        maybeTriggerAI();
+      }
+      showToast('已切换 AI 难度');
+    });
+  });
+
+  document.querySelectorAll('[data-human]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const hp = Number(btn.getAttribute('data-human'));
+      if (hp === state.humanPlayer) return;
+      state.humanPlayer = hp;
+      saveSettings();
+      syncActiveButtons();
+      handleRestart();
+    });
+  });
+
+  document.querySelectorAll('[data-speed]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.speed = Number(btn.getAttribute('data-speed'));
+      saveSettings();
+      syncActiveButtons();
+      showToast(`动画速度：${state.speed}×`);
+    });
+  });
+
+  document.querySelectorAll('[data-palette]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.palette = btn.getAttribute('data-palette');
+      saveSettings();
+      if (state.animating) {
+        cancelAsync({ commitPending: true });
+      }
+      applyVisualAttrs();
+      syncActiveButtons();
+      renderPieces();
+      renderMoveHints();
+      updateHUD();
+      if (!state.outcome) maybeTriggerAI();
+    });
+  });
+
+  document.querySelectorAll('[data-board]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.boardTheme = btn.getAttribute('data-board');
+      saveSettings();
+      applyVisualAttrs();
+      syncActiveButtons();
+    });
+  });
+
+  document.querySelectorAll('[data-piece-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.pieceStyle = btn.getAttribute('data-piece-style');
+      saveSettings();
+      applyVisualAttrs();
+      syncActiveButtons();
+      renderPieces();
+      renderMoveHints();
+    });
+  });
+
+  // 关闭弹窗按钮与遮罩点击
+  document.querySelectorAll('[data-close]').forEach((btn) => {
+    btn.addEventListener('click', () => closeModal(btn.getAttribute('data-close')));
+  });
+  document.querySelectorAll('.modal-backdrop').forEach((bg) => {
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg) bg.classList.remove('open');
+    });
+  });
+
+  // 键盘快捷键
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === 'z') handleUndo();
+    else if (key === 'h') handleHint();
+    else if (key === 'f') {
+      state.focusMode = !state.focusMode;
+      applyVisualAttrs();
+      syncActiveButtons();
+    } else if (key === 'm') {
+      sound.setMuted(!sound.isMuted());
+      syncActiveButtons();
+      showToast(sound.isMuted() ? '已静音' : '音效已开启');
+    } else if (key === 'escape') {
+      document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
+    }
+  });
+
+  window.addEventListener('resize', resizeFxCanvas);
+}
+
+// ==================== 初始化 ====================
+
+function init() {
+  try {
+    runSelfCheck();
+  } catch (err) {
+    console.error('[Engine Self-Check]', err);
+  }
+
+  dom.app = document.getElementById('app');
+  dom.boardSvg = document.getElementById('board-svg');
+  dom.boardWrapper = document.getElementById('board-wrapper');
+  dom.fxCanvas = document.getElementById('fx-canvas');
+  dom.chainCallout = document.getElementById('chain-callout');
+  dom.statusBanner = document.getElementById('status-banner');
+  dom.toast = document.getElementById('toast');
+
+  dom.pillP1 = document.getElementById('pill-p1');
+  dom.pillP2 = document.getElementById('pill-p2');
+  dom.nameP1 = document.getElementById('name-p1');
+  dom.nameP2 = document.getElementById('name-p2');
+  dom.countP1 = document.getElementById('count-p1');
+  dom.countP2 = document.getElementById('count-p2');
+
+  dom.btnUndo = document.getElementById('btn-undo');
+  dom.btnHint = document.getElementById('btn-hint');
+  dom.btnRestart = document.getElementById('btn-restart');
+  dom.btnTutorial = document.getElementById('btn-tutorial');
+  dom.btnTutorialTop = document.getElementById('btn-tutorial-top');
+  dom.btnFocus = document.getElementById('btn-focus');
+  dom.btnMute = document.getElementById('btn-mute');
+  dom.btnSettingsMobile = document.getElementById('btn-settings-mobile');
+
+  dom.dockUndo = document.getElementById('dock-undo');
+  dom.dockHint = document.getElementById('dock-hint');
+  dom.dockSettings = document.getElementById('dock-settings');
+  dom.dockTutorial = document.getElementById('dock-tutorial');
+  dom.dockRestart = document.getElementById('dock-restart');
+
+  dom.badgeGrid = document.getElementById('badge-grid');
+  dom.badgeGridModal = document.getElementById('badge-grid-modal');
+  dom.badgeCountLabel = document.getElementById('badge-count-label');
+
+  fxCtx = dom.fxCanvas.getContext('2d');
+
+  loadSettings();
+  applyVisualAttrs();
+  buildBoardStatic();
+  syncActiveButtons();
+  renderBadges();
+  renderPieces();
+  renderMoveHints();
+  updateHUD();
+  bindEvents();
+  resizeFxCanvas();
+  startAmbientBlink();
+  maybeTriggerAI();
+}
+
+init();
