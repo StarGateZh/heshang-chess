@@ -17,8 +17,8 @@ import {
   getGameOutcome,
   chooseAIMove,
   runSelfCheck,
-} from './engine.js?v=20261227c';
-import { sound } from './audio.js?v=20261227c';
+} from './engine.js?v=20261227d';
+import { sound } from './audio.js?v=20261227d';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_PAD = 72;
@@ -53,6 +53,7 @@ const state = {
   mode: 'ai',          // 'pvp' | 'ai'
   level: 'medium',     // 'easy' | 'medium' | 'hard'
   humanPlayer: P1,     // 1 | 2
+  boardView: 'auto',   // 'auto'（人机模式我方在下）| 'normal' | 'flipped'
   speed: 0.65,         // 默认慢动作赏析 0.65×
   palette: 'classic',  // 'classic' | 'bw' | 'gem'
   boardTheme: 'wood',  // 'forest' | 'wood' | 'paper' | 'starry'
@@ -88,10 +89,23 @@ let blinkTimer = null;
 
 // ==================== 工具函数 ====================
 
+function isViewFlipped() {
+  if (state.boardView === 'flipped') return true;
+  if (state.boardView === 'normal') return false;
+  return state.mode === 'ai' && state.humanPlayer === P2;
+}
+
+function displayRC(r, c) {
+  return isViewFlipped()
+    ? [BOARD_SIZE - 1 - r, BOARD_SIZE - 1 - c]
+    : [r, c];
+}
+
 function nodeXY(r, c) {
+  const [dr, dc] = displayRC(r, c);
   return {
-    x: BOARD_PAD + c * BOARD_STEP,
-    y: BOARD_PAD + r * BOARD_STEP,
+    x: BOARD_PAD + dc * BOARD_STEP,
+    y: BOARD_PAD + dr * BOARD_STEP,
   };
 }
 
@@ -115,6 +129,7 @@ function loadSettings() {
       if (['pvp', 'ai'].includes(s.mode)) state.mode = s.mode;
       if (['easy', 'medium', 'hard'].includes(s.level)) state.level = s.level;
       if (s.humanPlayer === P1 || s.humanPlayer === P2) state.humanPlayer = s.humanPlayer;
+      if (['auto', 'normal', 'flipped'].includes(s.boardView)) state.boardView = s.boardView;
       if ([0.65, 1, 1.8].includes(Number(s.speed))) state.speed = Number(s.speed);
       if (PALETTE_META[s.palette]) state.palette = s.palette;
       if (['forest', 'wood', 'paper', 'starry'].includes(s.boardTheme)) state.boardTheme = s.boardTheme;
@@ -139,6 +154,7 @@ function saveSettings() {
       mode: state.mode,
       level: state.level,
       humanPlayer: state.humanPlayer,
+      boardView: state.boardView,
       speed: state.speed,
       palette: state.palette,
       boardTheme: state.boardTheme,
@@ -159,6 +175,17 @@ function saveBadges() {
 
 function playerName(pid) {
   return (PALETTE_META[state.palette] || PALETTE_META.classic).names[pid] || `玩家 ${pid}`;
+}
+
+function playerRoleTag(pid) {
+  if (state.mode !== 'ai') return '';
+  return pid === state.humanPlayer ? '我方' : '电脑';
+}
+
+function playerFullLabel(pid) {
+  const base = playerName(pid);
+  if (state.mode !== 'ai') return base;
+  return pid === state.humanPlayer ? `🧑 我方·${base}` : `🤖 电脑·${base}`;
 }
 
 function sleepToken(ms, token) {
@@ -1661,6 +1688,9 @@ function syncActiveButtons() {
   document.querySelectorAll('[data-human]').forEach((b) => {
     b.classList.toggle('active', Number(b.getAttribute('data-human')) === state.humanPlayer);
   });
+  document.querySelectorAll('[data-view]').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-view') === state.boardView);
+  });
   document.querySelectorAll('[data-speed]').forEach((b) => {
     b.classList.toggle('active', Number(b.getAttribute('data-speed')) === state.speed);
   });
@@ -1676,6 +1706,7 @@ function syncActiveButtons() {
 
   const aiOpts = document.getElementById('ai-options');
   if (aiOpts) aiOpts.style.display = state.mode === 'ai' ? '' : 'none';
+  if (dom.btnFlip) dom.btnFlip.classList.toggle('active', isViewFlipped());
   if (dom.btnFocus) dom.btnFocus.classList.toggle('active', state.focusMode);
   if (dom.btnMute) dom.btnMute.textContent = sound.isMuted() ? '🔇' : '🔊';
 }
@@ -1694,15 +1725,51 @@ function renderBadges() {
   if (dom.badgeCountLabel) dom.badgeCountLabel.textContent = `${count} / ${BADGE_DEFS.length}`;
 }
 
+function renderSeatTags() {
+  if (!dom.seatTop || !dom.seatBottom) return;
+  const flipped = isViewFlipped();
+  const topPid = flipped ? P1 : P2;
+  const bottomPid = flipped ? P2 : P1;
+
+  const formatSeat = (pid) => {
+    const order = pid === P1 ? '先手' : '后手';
+    const color = playerName(pid);
+    const swatch = `<span class="seat-swatch p${pid}"></span>`;
+    if (state.mode === 'ai') {
+      const isHuman = pid === state.humanPlayer;
+      const role = isHuman ? '🧑 我方' : '🤖 电脑';
+      return `${swatch}<span>${role} · ${color}（${order}）</span>`;
+    }
+    return `${swatch}<span>${color}（${order}）</span>`;
+  };
+
+  dom.seatTop.innerHTML = formatSeat(topPid);
+  dom.seatBottom.innerHTML = formatSeat(bottomPid);
+
+  dom.seatTop.classList.toggle('is-human', state.mode === 'ai' && topPid === state.humanPlayer);
+  dom.seatBottom.classList.toggle('is-human', state.mode === 'ai' && bottomPid === state.humanPlayer);
+  dom.seatTop.classList.toggle('active-turn', !state.outcome && state.turn === topPid);
+  dom.seatBottom.classList.toggle('active-turn', !state.outcome && state.turn === bottomPid);
+}
+
 function updateHUD() {
   const counts = countPieces(state.board);
   dom.nameP1.textContent = playerName(P1);
   dom.nameP2.textContent = playerName(P2);
+  if (dom.roleP1) {
+    dom.roleP1.textContent = state.mode === 'ai' ? (state.humanPlayer === P1 ? '🧑 我' : '🤖 机') : '';
+    dom.roleP1.className = 'role-tag ' + (state.mode === 'ai' ? (state.humanPlayer === P1 ? 'is-human' : 'is-ai') : '');
+  }
+  if (dom.roleP2) {
+    dom.roleP2.textContent = state.mode === 'ai' ? (state.humanPlayer === P2 ? '🧑 我' : '🤖 机') : '';
+    dom.roleP2.className = 'role-tag ' + (state.mode === 'ai' ? (state.humanPlayer === P2 ? 'is-human' : 'is-ai') : '');
+  }
   dom.countP1.textContent = counts[P1];
   dom.countP2.textContent = counts[P2];
 
   dom.pillP1.classList.toggle('active', state.turn === P1 && !state.outcome);
   dom.pillP2.classList.toggle('active', state.turn === P2 && !state.outcome);
+  renderSeatTags();
 
   const canUndo = state.history.length > 0;
   dom.btnUndo.disabled = !canUndo;
@@ -1714,13 +1781,13 @@ function updateHUD() {
   if (state.outcome) {
     dom.statusBanner.textContent = state.outcome.winner === 0
       ? '本局平局'
-      : `${playerName(state.outcome.winner)}获胜！`;
+      : `${playerFullLabel(state.outcome.winner)}获胜！`;
   } else if (state.aiThinking) {
-    dom.statusBanner.textContent = `${playerName(state.turn)}正在思考`;
+    dom.statusBanner.textContent = `${playerFullLabel(state.turn)}正在思考`;
   } else if (state.animating) {
     dom.statusBanner.textContent = '✨ 连环转化演绎中…';
   } else {
-    dom.statusBanner.textContent = `轮到 ${playerName(state.turn)} 落子`;
+    dom.statusBanner.textContent = `轮到 ${playerFullLabel(state.turn)} 落子`;
   }
 }
 
@@ -1773,6 +1840,30 @@ function bindEvents() {
   dom.btnSettingsMobile.addEventListener('click', () => openModal('modal-settings'));
   dom.dockSettings.addEventListener('click', () => openModal('modal-settings'));
 
+  function applyViewChange() {
+    const wasAnimating = state.animating;
+    if (wasAnimating) {
+      cancelAsync({ commitPending: true });
+    }
+    buildBoardStatic();
+    syncActiveButtons();
+    if (wasAnimating) {
+      finishTurnFromState();
+    } else {
+      renderPieces();
+      renderMoveHints();
+      updateHUD();
+    }
+  }
+
+  dom.btnFlip.addEventListener('click', () => {
+    state.boardView = isViewFlipped() ? 'normal' : 'flipped';
+    saveSettings();
+    applyViewChange();
+    const bottomRole = isViewFlipped() ? playerFullLabel(P2) : playerFullLabel(P1);
+    showToast(`视角已翻转：${bottomRole} 在下方`);
+  });
+
   dom.btnFocus.addEventListener('click', () => {
     state.focusMode = !state.focusMode;
     applyVisualAttrs();
@@ -1786,13 +1877,14 @@ function bindEvents() {
     showToast(sound.isMuted() ? '已静音' : '音效已开启');
   });
 
-  // 模式 / 难度 / 先后手 / 速度 / 配色 / 主题 / 风格
+  // 模式 / 难度 / 先后手 / 视角 / 速度 / 配色 / 主题 / 风格
   document.querySelectorAll('[data-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const m = btn.getAttribute('data-mode');
       if (m === state.mode) return;
       state.mode = m;
       saveSettings();
+      buildBoardStatic();
       syncActiveButtons();
       handleRestart();
     });
@@ -1817,8 +1909,18 @@ function bindEvents() {
       if (hp === state.humanPlayer) return;
       state.humanPlayer = hp;
       saveSettings();
+      buildBoardStatic();
       syncActiveButtons();
       handleRestart();
+    });
+  });
+
+  document.querySelectorAll('[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.boardView = btn.getAttribute('data-view');
+      saveSettings();
+      applyViewChange();
+      showToast(state.boardView === 'auto' ? '视角：🧑 我方自动在下' : isViewFlipped() ? '视角：后手在下' : '视角：先手在下');
     });
   });
 
@@ -1896,6 +1998,7 @@ function bindEvents() {
     const key = e.key.toLowerCase();
     if (key === 'z') handleUndo();
     else if (key === 'h') handleHint();
+    else if (key === 'v') dom.btnFlip.click();
     else if (key === 'f') {
       state.focusMode = !state.focusMode;
       applyVisualAttrs();
@@ -1935,14 +2038,19 @@ function init() {
   dom.pillP2 = document.getElementById('pill-p2');
   dom.nameP1 = document.getElementById('name-p1');
   dom.nameP2 = document.getElementById('name-p2');
+  dom.roleP1 = document.getElementById('role-p1');
+  dom.roleP2 = document.getElementById('role-p2');
   dom.countP1 = document.getElementById('count-p1');
   dom.countP2 = document.getElementById('count-p2');
+  dom.seatTop = document.getElementById('seat-top');
+  dom.seatBottom = document.getElementById('seat-bottom');
 
   dom.btnUndo = document.getElementById('btn-undo');
   dom.btnHint = document.getElementById('btn-hint');
   dom.btnRestart = document.getElementById('btn-restart');
   dom.btnTutorial = document.getElementById('btn-tutorial');
   dom.btnTutorialTop = document.getElementById('btn-tutorial-top');
+  dom.btnFlip = document.getElementById('btn-flip');
   dom.btnFocus = document.getElementById('btn-focus');
   dom.btnMute = document.getElementById('btn-mute');
   dom.btnSettingsMobile = document.getElementById('btn-settings-mobile');
