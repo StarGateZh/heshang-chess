@@ -57,6 +57,8 @@ tiao-jia-chuan/
 2. 打开仓库 `Settings → Pages → Build and deployment → Source`，选择 **`GitHub Actions`**。
 3. 工作流 [`.github/workflows/deploy-pages.yml`](./.github/workflows/deploy-pages.yml) 会先运行 `node tests/engine.test.mjs`，全部通过后自动发布到 GitHub Pages。
 
-### 自定义域名备选
+### 自定义域名
 
-`SPEC.md` 备注了自定义域名目标：`game2027.devs.li`、`game.0591.eu.org`，已先绑定当前 Cloudflare 账号下域名 `game.zhoujing.eu.org`，可在对应 DNS 控制台将上述域名指向本项目。
+当前已正式绑定以下两个域名：
+- **Cloudflare Workers**：`https://game.zhoujing.eu.org/`（以及 `https://heshang-chess.fuzhouj.workers.dev/`）
+- **GitHub Pages**：`https://game2027.devs.li/`
