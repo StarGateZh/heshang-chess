@@ -350,6 +350,30 @@ button:focus-visible, select:focus-visible {
   text-align: center;
 }
 
+.role-tag {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(128, 128, 128, 0.16);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.role-tag:empty {
+  display: none;
+}
+
+.role-tag.is-human {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.role-tag.is-ai {
+  background: rgba(128, 128, 128, 0.18);
+  color: var(--text-muted);
+}
+
 .turn-vs {
   font-size: 11px;
   font-weight: 700;
@@ -399,17 +423,77 @@ button:focus-visible, select:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 6px 14px;
+  padding: 4px 14px;
   position: relative;
   min-height: 0;
   min-width: 0;
 }
 
+.stage-top-bar,
+.stage-bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 98%;
+}
+
+.stage-top-bar {
+  margin-bottom: 6px;
+}
+
+.stage-bottom-bar {
+  margin-top: 6px;
+}
+
+.seat-tag {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-panel);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  white-space: nowrap;
+}
+
+.seat-tag.is-human {
+  color: var(--text-main);
+  border-color: var(--accent);
+  background: var(--bg-card);
+}
+
+.seat-tag.active-turn {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.seat-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.seat-swatch.p1 {
+  background: radial-gradient(circle at 32% 30%, var(--p1-light), var(--p1-main) 55%, var(--p1-dark));
+  border: 1px solid var(--p1-stroke);
+}
+
+.seat-swatch.p2 {
+  background: radial-gradient(circle at 32% 30%, var(--p2-light), var(--p2-main) 55%, var(--p2-dark));
+  border: 1px solid var(--p2-stroke);
+}
+
 .status-banner {
-  margin-bottom: 8px;
+  margin-bottom: 0;
   font-size: 13px;
   font-weight: 700;
-  padding: 5px 14px;
+  padding: 4px 14px;
   border-radius: var(--radius-pill);
   background: var(--bg-panel);
   border: 1px solid var(--border-panel);
@@ -437,8 +521,8 @@ button:focus-visible, select:focus-visible {
 
 .board-wrapper {
   position: relative;
-  width: min(100%, calc(100dvh - 148px));
-  max-width: 680px;
+  width: min(100%, calc(100dvh - 178px));
+  max-width: 660px;
   aspect-ratio: 1 / 1;
   border-radius: 26px;
   padding: 12px;
@@ -448,8 +532,8 @@ button:focus-visible, select:focus-visible {
 }
 
 .app-shell.focus-mode .board-wrapper {
-  width: min(100%, calc(100dvh - 138px));
-  max-width: 780px;
+  width: min(100%, calc(100dvh - 168px));
+  max-width: 760px;
 }
 
 .board-wrapper.shake {
@@ -1262,8 +1346,8 @@ button:focus-visible, select:focus-visible {
   }
 
   .board-wrapper {
-    width: min(92vw, calc(100dvh - 188px));
-    max-width: 640px;
+    width: min(92vw, calc(100dvh - 216px));
+    max-width: 620px;
   }
 }
 
@@ -1271,19 +1355,48 @@ button:focus-visible, select:focus-visible {
 
 @media (max-width: 767px) {
   .top-hud {
-    padding: 8px 10px 4px;
-    min-height: 48px;
-    gap: 6px;
+    padding: 8px 8px 4px;
+    min-height: 46px;
+    gap: 4px;
   }
 
   .brand-text {
     display: none;
   }
 
-  .player-pill {
-    padding: 3px 8px;
-    font-size: 12px;
+  .brand-dot {
+    width: 20px;
+    height: 20px;
+  }
+
+  .score-bar {
+    padding: 3px 6px;
     gap: 4px;
+  }
+
+  .player-pill {
+    padding: 2px 6px;
+    font-size: 11px;
+    gap: 3px;
+  }
+
+  .role-tag {
+    font-size: 10px;
+    padding: 1px 4px;
+  }
+
+  .player-count {
+    font-size: 13px;
+  }
+
+  .hud-actions {
+    gap: 4px;
+  }
+
+  .icon-btn {
+    width: 31px;
+    height: 31px;
+    font-size: 14px;
   }
 
   .player-name {
@@ -1291,17 +1404,31 @@ button:focus-visible, select:focus-visible {
   }
 
   .stage {
-    padding: 4px 6px;
+    padding: 2px 6px;
+  }
+
+  .stage-top-bar {
+    gap: 5px;
+    margin-bottom: 4px;
+  }
+
+  .stage-bottom-bar {
+    margin-top: 4px;
+  }
+
+  .seat-tag {
+    font-size: 11px;
+    padding: 2px 9px;
   }
 
   .status-banner {
     font-size: 12px;
-    padding: 4px 12px;
-    margin-bottom: 6px;
+    padding: 3px 10px;
+    margin-bottom: 0;
   }
 
   .board-wrapper {
-    width: min(96vw, calc(100dvh - 184px));
+    width: min(96vw, calc(100dvh - 212px));
     padding: 8px;
     border-radius: 20px;
   }
