@@ -1,5 +1,5 @@
 /**
- * 和尚棋 — 零依赖 Web Audio API 合成音效引擎（含蓄力、撞击、连环和弦）
+ * 和尚棋 — 零依赖 Web Audio API 合成音效引擎（含蓄力、撞击、欢呼与连环和弦）
  */
 
 class SoundEngine {
@@ -57,6 +57,15 @@ class SoundEngine {
     this._tone(540, 0.075, { type: 'triangle', gain: 0.09, slideTo: 720 });
   }
 
+  playUndo() {
+    this._tone(520, 0.09, { type: 'sine', gain: 0.07, slideTo: 390 });
+  }
+
+  playStart() {
+    this._tone(440, 0.12, { type: 'triangle', gain: 0.08 });
+    this._tone(587.33, 0.16, { type: 'triangle', gain: 0.08, delay: 0.07 });
+  }
+
   playSlide() {
     this._tone(240, 0.16, { type: 'sine', gain: 0.055, slideTo: 390 });
   }
@@ -68,42 +77,57 @@ class SoundEngine {
   }
 
   playLock(waveIndex = 1) {
-    // 蓄力锁敌上升音
-    const base = 320 + (waveIndex - 1) * 65;
-    this._tone(base, 0.22, { type: 'sine', gain: 0.09, slideTo: base * 1.45 });
-    this._tone(base * 1.5, 0.18, { type: 'triangle', gain: 0.06, delay: 0.05, slideTo: base * 1.9 });
+    // 蓄力锁敌上升音（波次越高越明亮激动）
+    const base = 320 + (waveIndex - 1) * 75;
+    this._tone(base, 0.24, { type: 'sine', gain: 0.095, slideTo: base * 1.48 });
+    this._tone(base * 1.5, 0.2, { type: 'triangle', gain: 0.065, delay: 0.05, slideTo: base * 1.95 });
+    if (waveIndex >= 2) {
+      this._tone(base * 2, 0.18, { type: 'sine', gain: 0.045, delay: 0.09, slideTo: base * 2.4 });
+    }
   }
 
-  playImpact() {
-    // 吃子命中短促打击感
-    this._tone(160, 0.11, { type: 'sawtooth', gain: 0.07, slideTo: 55 });
-    this._tone(240, 0.08, { type: 'triangle', gain: 0.16, slideTo: 75 });
+  playImpact(waveIndex = 1) {
+    // 吃子命中打击感 + 轻盈闪耀余韵
+    const boost = Math.min(1.4, 1 + (waveIndex - 1) * 0.12);
+    this._tone(160 * boost, 0.11, { type: 'sawtooth', gain: 0.07, slideTo: 58 });
+    this._tone(245 * boost, 0.09, { type: 'triangle', gain: 0.16, slideTo: 78 });
   }
 
   playFlip(stepIndex = 0, waveIndex = 1) {
     // 逐枚升调清脆音阶（五声音阶 + 泛音闪烁）
-    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5];
-    const idx = Math.min(pentatonic.length - 1, stepIndex + (waveIndex - 1));
+    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5, 1567.98];
+    const idx = Math.min(pentatonic.length - 1, stepIndex + (waveIndex - 1) * 2);
     const freq = pentatonic[idx];
-    this._tone(freq, 0.24, { type: 'triangle', gain: 0.15 });
-    this._tone(freq * 1.5, 0.16, { type: 'sine', gain: 0.065, delay: 0.015 });
-    this._tone(freq * 2, 0.14, { type: 'sine', gain: 0.045, delay: 0.03 });
+    this._tone(freq, 0.26, { type: 'triangle', gain: 0.15 });
+    this._tone(freq * 1.5, 0.18, { type: 'sine', gain: 0.07, delay: 0.015 });
+    this._tone(freq * 2, 0.15, { type: 'sine', gain: 0.05, delay: 0.03 });
   }
 
   playChain(waveIndex = 2) {
-    const root = 440 * Math.pow(1.12, Math.min(waveIndex - 1, 5));
-    const ratios = waveIndex >= 3 ? [1, 1.25, 1.5, 2] : [1, 1.25, 1.5];
+    // 逐波递进爬升琶音和弦，唤醒多巴胺！
+    const root = 440 * Math.pow(1.14, Math.min(waveIndex - 1, 5));
+    const ratios = waveIndex >= 3 ? [1, 1.25, 1.5, 1.875, 2] : [1, 1.25, 1.5, 2];
     ratios.forEach((r, i) => {
-      this._tone(root * r, 0.42, { type: 'triangle', gain: 0.1, delay: i * 0.042 });
+      this._tone(root * r, 0.44, { type: 'triangle', gain: 0.105, delay: i * 0.042 });
+      this._tone(root * r * 2, 0.28, { type: 'sine', gain: 0.04, delay: i * 0.042 + 0.02 });
+    });
+  }
+
+  playPraise(tier = 1) {
+    // 欢呼鼓励音（单波多吃 / 连环收官 / 绝地反击）
+    const chord = tier >= 2 ? [587.33, 739.99, 880, 1174.66] : [523.25, 659.25, 783.99, 1046.5];
+    chord.forEach((f, i) => {
+      this._tone(f, 0.3, { type: 'triangle', gain: 0.09, delay: i * 0.048 });
     });
   }
 
   playWin() {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((f, i) => {
-      this._tone(f, 0.34, { type: 'triangle', gain: 0.15, delay: i * 0.1 });
+      this._tone(f, 0.36, { type: 'triangle', gain: 0.15, delay: i * 0.095 });
     });
-    this._tone(1046.5, 0.6, { type: 'sine', gain: 0.12, delay: 0.42 });
+    this._tone(1046.5, 0.65, { type: 'sine', gain: 0.12, delay: 0.42 });
+    this._tone(1318.5, 0.6, { type: 'sine', gain: 0.09, delay: 0.48 });
   }
 
   playDraw() {
@@ -114,7 +138,7 @@ class SoundEngine {
   playBadge() {
     const notes = [659.25, 783.99, 1046.5, 1318.5];
     notes.forEach((f, i) => {
-      this._tone(f, 0.26, { type: 'sine', gain: 0.1, delay: i * 0.06 });
+      this._tone(f, 0.28, { type: 'sine', gain: 0.105, delay: i * 0.06 });
     });
   }
 }
