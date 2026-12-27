@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="description" content="和尚棋 — 基于 5×5 米字格棋盘的零构建策略转化网页棋游，支持慢动作连环演出、独立配色与三级 AI。" />
   <title>和尚棋</title>
-  <link rel="stylesheet" href="./src/styles.css?v=20261227c" />
+  <link rel="stylesheet" href="./src/styles.css?v=20261227d" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -20,17 +20,20 @@
         <div id="pill-p1" class="player-pill active">
           <span class="player-swatch p1"></span>
           <span id="name-p1" class="player-name">红方</span>
+          <span id="role-p1" class="role-tag"></span>
           <span id="count-p1" class="player-count">5</span>
         </div>
         <span class="turn-vs">VS</span>
         <div id="pill-p2" class="player-pill">
           <span class="player-swatch p2"></span>
           <span id="name-p2" class="player-name">黄方</span>
+          <span id="role-p2" class="role-tag"></span>
           <span id="count-p2" class="player-count">5</span>
         </div>
       </div>
 
       <div class="hud-actions">
+        <button id="btn-flip" class="icon-btn" type="button" title="翻转棋盘视角 (V)" aria-label="翻转棋盘视角">⇅</button>
         <button id="btn-focus" class="icon-btn desktop-only" type="button" title="专注模式 (F)" aria-label="专注模式">⛶</button>
         <button id="btn-mute" class="icon-btn" type="button" title="静音开关 (M)" aria-label="静音开关">🔊</button>
         <button id="btn-tutorial-top" class="icon-btn desktop-only" type="button" title="规则图解" aria-label="规则图解">❓</button>
@@ -40,7 +43,10 @@
 
     <!-- 居中超大棋盘舞台 -->
     <main class="stage">
-      <div id="status-banner" class="status-banner" aria-live="polite">准备开始</div>
+      <div class="stage-top-bar">
+        <div id="seat-top" class="seat-tag" aria-live="polite"></div>
+        <div id="status-banner" class="status-banner" aria-live="polite">准备开始</div>
+      </div>
 
       <div id="board-wrapper" class="board-wrapper">
         <div class="board-inner">
@@ -49,6 +55,10 @@
           <div id="combo-vignette" class="combo-vignette" aria-hidden="true"></div>
           <div id="chain-callout" class="chain-callout" aria-hidden="true"></div>
         </div>
+      </div>
+
+      <div class="stage-bottom-bar">
+        <div id="seat-bottom" class="seat-tag seat-bottom" aria-live="polite"></div>
       </div>
     </main>
 
@@ -77,9 +87,14 @@
             <button class="seg-btn" data-level="hard" type="button">🐉 神龙</button>
           </div>
           <div class="seg-group" id="side-group" style="margin-top:6px;">
-            <button class="seg-btn" data-human="1" type="button">我先手</button>
-            <button class="seg-btn" data-human="2" type="button">我后手</button>
+            <button class="seg-btn" data-human="1" type="button">🧑 我先手</button>
+            <button class="seg-btn" data-human="2" type="button">🧑 我后手</button>
           </div>
+        </div>
+        <div class="seg-group cols-3" id="view-group" style="margin-top:6px;">
+          <button class="seg-btn" data-view="auto" type="button">🧑 我在下</button>
+          <button class="seg-btn" data-view="normal" type="button">先手在下</button>
+          <button class="seg-btn" data-view="flipped" type="button">后手在下</button>
         </div>
       </section>
 
@@ -141,7 +156,7 @@
         <div id="badge-grid" class="badge-grid"></div>
       </section>
 
-      <div class="shortcut-hint">快捷键：Z 悔棋 · H 提示 · F 专注 · M 静音</div>
+      <div class="shortcut-hint">快捷键：Z 悔棋 · H 提示 · V 翻转 · F 专注 · M 静音</div>
     </aside>
 
     <!-- 手机/平板 底部拇指栏 -->
@@ -173,8 +188,13 @@
           <button class="seg-btn" data-level="hard" type="button">🐉 神龙</button>
         </div>
         <div class="seg-group" data-mirror="human" style="margin-top:4px;">
-          <button class="seg-btn" data-human="1" type="button">我先手</button>
-          <button class="seg-btn" data-human="2" type="button">我后手</button>
+          <button class="seg-btn" data-human="1" type="button">🧑 我先手</button>
+          <button class="seg-btn" data-human="2" type="button">🧑 我后手</button>
+        </div>
+        <div class="seg-group cols-3" data-mirror="view" style="margin-top:4px;">
+          <button class="seg-btn" data-view="auto" type="button">🧑 我在下</button>
+          <button class="seg-btn" data-view="normal" type="button">先手在下</button>
+          <button class="seg-btn" data-view="flipped" type="button">后手在下</button>
         </div>
       </div>
       <div class="panel-card">
@@ -306,6 +326,6 @@
   <canvas id="celebration-canvas" aria-hidden="true"></canvas>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./src/app.js?v=20261227c"></script>
+  <script type="module" src="./src/app.js?v=20261227d"></script>
 </body>
 </html>
