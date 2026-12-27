@@ -854,19 +854,97 @@ async function runSmoothFlip(r, c, opp, mover, token, speed) {
   return token === state.animToken;
 }
 
-function triggerCallout(text) {
+function triggerCallout(text, waveNumber = 2) {
   if (!dom.chainCallout) return;
   dom.chainCallout.textContent = text;
-  dom.chainCallout.classList.remove('show');
+  dom.chainCallout.classList.remove('show', 'level-3');
+  if (waveNumber >= 3) dom.chainCallout.classList.add('level-3');
   void dom.chainCallout.offsetWidth;
   dom.chainCallout.classList.add('show');
   if (calloutTimer) clearTimeout(calloutTimer);
   calloutTimer = setTimeout(() => {
-    dom.chainCallout.classList.remove('show');
-  }, 720);
+    dom.chainCallout.classList.remove('show', 'level-3');
+  }, 1100);
+
+  if (dom.comboVignette) {
+    dom.comboVignette.classList.remove('pulse-w2', 'pulse-w3');
+    void dom.comboVignette.offsetWidth;
+    dom.comboVignette.classList.add(waveNumber >= 3 ? 'pulse-w3' : 'pulse-w2');
+  }
 }
 
-// ==================== 四阶段慢动作炫酷演出 ====================
+function spawnChainRipple(triggers, mover, waveIndex = 2) {
+  if (!dom.fxCanvas) return;
+  const rect = dom.fxCanvas.getBoundingClientRect();
+  const mainColor = (PALETTE_META[state.palette] || PALETTE_META.classic).particle[mover];
+  const count = Math.min(waveIndex, 4);
+  for (const [tr, tc] of triggers) {
+    const pt = nodeXY(tr, tc);
+    const cx = (pt.x / 600) * rect.width;
+    const cy = (pt.y / 600) * rect.height;
+    for (let rIdx = 0; rIdx < count; rIdx++) {
+      fxParticles.push({
+        x: cx,
+        y: cy,
+        vx: 0,
+        vy: 0,
+        gravity: 0,
+        rot: 0,
+        vrot: 0,
+        size: rect.width * (0.08 + rIdx * 0.045),
+        color: rIdx % 2 === 0 ? '#ffe566' : mainColor,
+        life: 1,
+        decay: 0.022 + rIdx * 0.004,
+        shape: 'ring',
+      });
+    }
+    for (let s = 0; s < 10 + waveIndex * 4; s++) {
+      const angle = (Math.PI * 2 * s) / (10 + waveIndex * 4) + Math.random() * 0.3;
+      const spd = 2 + Math.random() * 3.8;
+      fxParticles.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        gravity: 0.03,
+        rot: Math.random() * Math.PI,
+        vrot: 0.16,
+        size: 5 + Math.random() * 4.5,
+        color: s % 2 === 0 ? '#fff6bd' : mainColor,
+        life: 1.05,
+        decay: 0.018 + Math.random() * 0.01,
+        shape: 'star',
+      });
+    }
+  }
+  ensureFxLoop();
+}
+
+function spawnLandingPulse(r, c, mover) {
+  if (!dom.fxCanvas) return;
+  const rect = dom.fxCanvas.getBoundingClientRect();
+  const pt = nodeXY(r, c);
+  const cx = (pt.x / 600) * rect.width;
+  const cy = (pt.y / 600) * rect.height;
+  const mainColor = (PALETTE_META[state.palette] || PALETTE_META.classic).particle[mover];
+  fxParticles.push({
+    x: cx,
+    y: cy,
+    vx: 0,
+    vy: 0,
+    gravity: 0,
+    rot: 0,
+    vrot: 0,
+    size: rect.width * 0.06,
+    color: mainColor,
+    life: 0.9,
+    decay: 0.04,
+    shape: 'ring',
+  });
+  ensureFxLoop();
+}
+
+// ==================== 四阶段慢动作逐波递增炫酷演出 ====================
 
 async function animateMoveAndWaves(result, token) {
   const speed = state.speed || 0.65;
@@ -878,7 +956,7 @@ async function animateMoveAndWaves(result, token) {
 
   // 阶段 1：沿真实路径滑行（260~420ms ÷ speed）
   const distSteps = Math.max(1, Math.max(Math.abs(tr - fr), Math.abs(tc - fc)));
-  const slideBase = Math.min(420, 220 + distSteps * 50);
+  const slideBase = Math.min(440, 240 + distSteps * 55);
   const slideMs = Math.round(slideBase / speed);
 
   const pieceEl = pieceElements.get(keyRC(fr, fc));
@@ -920,6 +998,7 @@ async function animateMoveAndWaves(result, token) {
   }
 
   sound.playPlace();
+  spawnLandingPulse(tr, tc, mover);
   state.board = cloneBoard(result.movedBoard);
 
   // 无吃子：短停顿后结束
@@ -927,23 +1006,49 @@ async function animateMoveAndWaves(result, token) {
     return token === state.animToken;
   }
 
-  // 多波次吃子连环演出（人方吃机器方强化震动、光束、闪光与爆发粒子）
-  for (let wIdx = 0; wIdx < result.waves.length; wIdx++) {
+  // 落子后留出短暂缓冲呼吸感，让玩家看清棋子落定位置
+  const okAfterLand = await sleepToken(280 / speed, token);
+  if (!okAfterLand) return false;
+
+  // 多波次吃子连环演出：严格一波一波分开，且每一波兴奋度与情绪递进！
+  const totalWaves = result.waves.length;
+  for (let wIdx = 0; wIdx < totalWaves; wIdx++) {
     if (token !== state.animToken) return false;
     const wave = result.waves[wIdx];
+    const waveNum = wIdx + 1;
 
-    // 连环波次蓄力停顿（第 2 波起）
+    // 阶段 0（第 2 波起）：连动之间的蓄力缓冲与激动宣言！绝不一步带过
     if (wIdx > 0) {
+      dom.fxArcsLayer.innerHTML = '';
+      dom.statusBanner.textContent = `🔥 第 ${waveNum} 波连环蓄力中…`;
+
+      // 先让上一波新转化的棋子稳稳停顿展示 420ms，看清“谁变身了”
+      const okSettle = await sleepToken(420 / speed, token);
+      if (!okSettle) return false;
+
+      const label = waveNum === 2
+        ? '连环 ×2!'
+        : waveNum === 3
+          ? '超级连环 ×3!'
+          : `无双连环 ×${waveNum}!`;
       shakeBoard(true);
-      triggerCallout(`连环 ×${wIdx + 1}!`);
-      sound.playChain(wIdx + 1);
-      const okPause = await sleepToken(550 / speed, token);
+      triggerCallout(label, waveNum);
+      spawnChainRipple(wave.triggers, mover, waveNum);
+      sound.playChain(waveNum);
+
+      // 递进蓄力停顿（波次越高越期待、越震撼）
+      const waitMs = Math.min(1300, 920 + (waveNum - 2) * 180) / speed;
+      const okPause = await sleepToken(waitMs, token);
       if (!okPause) return false;
+    } else if (totalWaves > 1) {
+      dom.statusBanner.textContent = `⚡ 第 1 波吃子（即将触发连环！）`;
+    } else {
+      dom.statusBanner.textContent = isHumanCapture ? '✨ 漂亮吃子！' : '✨ 转化演绎中…';
     }
 
-    // 阶段 2：攻方蓄力发光 + 能量弧线 + 敌方惊慌颤抖准星锁定
+    // 阶段 2：攻方蓄力发光 + 双层能量弧线 + 敌方惊慌颤抖准星锁定
     drawEnergyArcsForWave(wave);
-    sound.playLock(wIdx + 1);
+    sound.playLock(waveNum);
 
     const charged = new Set();
     for (const item of wave.items) {
@@ -965,8 +1070,12 @@ async function animateMoveAndWaves(result, token) {
             setPieceMood(sr, sc, mover, 'happy');
           }
         }
-        // 飞射能量彗星
-        spawnEnergyComet([sr, sc], [cr, cc], isHumanCapture ? '#ffe066' : '#ff9f43', Math.round(280 / speed));
+        // 波次越高彗星越多越亮
+        const cometDuration = Math.round(340 / speed);
+        spawnEnergyComet([sr, sc], [cr, cc], waveNum >= 2 ? '#fff48f' : (isHumanCapture ? '#ffe066' : '#ff9f43'), cometDuration);
+        if (waveNum >= 2) {
+          spawnEnergyComet([sr, sc], [cr, cc], '#ff9248', Math.round(440 / speed));
+        }
       }
       if (item.types.includes('夹')) unlockBadge('sandwich');
       if (item.types.includes('挑')) unlockBadge('fork');
@@ -974,28 +1083,48 @@ async function animateMoveAndWaves(result, token) {
     }
     if (wIdx >= 1) unlockBadge('chain');
 
-    const okLock = await sleepToken((isHumanCapture ? 540 : 480) / speed, token);
+    // 缓和充裕的锁敌时间，随着连环波次递增加长蓄力感
+    const lockMs = (680 + (waveNum - 1) * 140 + (isHumanCapture ? 60 : 0)) / speed;
+    const okLock = await sleepToken(lockMs, token);
     if (!okLock) return false;
 
-    // 阶段 3：逐枚冲击闪光 + 双冲击波粒子爆发 + 丝滑两段 3D 弹性翻转
+    // 阶段 3：逐枚冲击闪光 + 双冲击波粒子爆发 + 丝滑两段 3D 弹性翻转（每枚分开演出）
     for (let i = 0; i < wave.items.length; i++) {
       if (token !== state.animToken) return false;
       const item = wave.items[i];
       const [cr, cc] = item.target;
 
       sound.playImpact();
-      shakeBoard(isHumanCapture || wIdx >= 1 || wave.items.length >= 2);
-      spawnImpactFx(cr, cc, item.types.join('·'), mover, wIdx + 1, isHumanCapture);
-      sound.playFlip(i, wIdx + 1);
+      shakeBoard(isHumanCapture || waveNum >= 2 || wave.items.length >= 2);
+      spawnImpactFx(cr, cc, item.types.join('·'), mover, waveNum + (waveNum >= 2 ? 1 : 0), isHumanCapture);
+      sound.playFlip(i, waveNum);
 
-      const okFlip = await runSmoothFlip(cr, cc, opp, mover, token, speed);
+      // 稍微放缓单枚翻转，让每一颗棋子的变身都清晰悦目
+      const flipSpeed = speed * (waveNum >= 2 ? 0.92 : 0.96);
+      const okFlip = await runSmoothFlip(cr, cc, opp, mover, token, flipSpeed);
       if (!okFlip) return false;
 
-      const okStep = await sleepToken(90 / speed, token);
+      // 同一波次多颗棋子之间留出清晰节奏停顿
+      const gapMs = (wave.items.length > 1 ? 260 : 180) / speed;
+      const okStep = await sleepToken(gapMs, token);
       if (!okStep) return false;
     }
 
     dom.fxArcsLayer.innerHTML = '';
+
+    // 每波收尾缓冲：若是连环中间波，停顿一下再进入下一波
+    if (wIdx < totalWaves - 1) {
+      const okWaveGap = await sleepToken(220 / speed, token);
+      if (!okWaveGap) return false;
+    }
+  }
+
+  // 连环全结束的欢呼余韵！
+  if (totalWaves >= 2) {
+    showToast(`🎉 触发 ${totalWaves} 波连环，共转化 ${result.totalCaptured} 枚！`);
+    spawnChainRipple([[tr, tc]], mover, totalWaves + 1);
+    const okAfterglow = await sleepToken(320 / speed, token);
+    if (!okAfterglow) return false;
   }
 
   return token === state.animToken;
@@ -1518,6 +1647,7 @@ function init() {
   dom.boardSvg = document.getElementById('board-svg');
   dom.boardWrapper = document.getElementById('board-wrapper');
   dom.fxCanvas = document.getElementById('fx-canvas');
+  dom.comboVignette = document.getElementById('combo-vignette');
   dom.chainCallout = document.getElementById('chain-callout');
   dom.statusBanner = document.getElementById('status-banner');
   dom.toast = document.getElementById('toast');
