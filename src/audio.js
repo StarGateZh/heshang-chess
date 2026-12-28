@@ -1,5 +1,5 @@
 /**
- * 和尚棋 — 零依赖 Web Audio API 合成音效引擎（含蓄力、撞击、欢呼与连环和弦）
+ * 苹果棋 — 零依赖 Web Audio API 合成音效引擎（含蓄力、撞击、欢呼与连环和弦）
  */
 
 class SoundEngine {
