@@ -1,5 +1,5 @@
 /**
- * 和尚棋 — 纯数值规则引擎与 Alpha-Beta AI
+ * 苹果棋 — 纯数值规则引擎与 Alpha-Beta AI
  *
  * 核心原则：
  * - 零 DOM / CSS / 外部依赖，可直接在浏览器与 Node.js 中运行。
