@@ -17,8 +17,8 @@ import {
   getGameOutcome,
   chooseAIMove,
   runSelfCheck,
-} from './engine.js?v=20261228b';
-import { sound } from './audio.js?v=20261228b';
+} from './engine.js?v=20261228c';
+import { sound } from './audio.js?v=20261228c';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_PAD = 72;
@@ -1745,28 +1745,28 @@ function applyVisualAttrs() {
 }
 
 function syncActiveButtons() {
-  document.querySelectorAll('[data-mode]').forEach((b) => {
+  document.querySelectorAll('button[data-mode]').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-mode') === state.mode);
   });
-  document.querySelectorAll('[data-level]').forEach((b) => {
+  document.querySelectorAll('button[data-level]').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-level') === state.level);
   });
-  document.querySelectorAll('[data-human]').forEach((b) => {
+  document.querySelectorAll('button[data-human]').forEach((b) => {
     b.classList.toggle('active', Number(b.getAttribute('data-human')) === state.humanPlayer);
   });
-  document.querySelectorAll('[data-view]').forEach((b) => {
+  document.querySelectorAll('button[data-view]').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-view') === state.boardView);
   });
-  document.querySelectorAll('[data-speed]').forEach((b) => {
+  document.querySelectorAll('button[data-speed]').forEach((b) => {
     b.classList.toggle('active', Number(b.getAttribute('data-speed')) === state.speed);
   });
-  document.querySelectorAll('[data-palette]').forEach((b) => {
+  document.querySelectorAll('button[data-palette]').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-palette') === state.palette);
   });
-  document.querySelectorAll('[data-board]').forEach((b) => {
+  document.querySelectorAll('button[data-board]').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-board') === state.boardTheme);
   });
-  document.querySelectorAll('[data-piece-style]').forEach((b) => {
+  document.querySelectorAll('button[data-piece-style]').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-piece-style') === state.pieceStyle);
   });
 
@@ -1945,8 +1945,8 @@ function bindEvents() {
     showToast(sound.isMuted() ? '已静音' : '音效已开启');
   });
 
-  // 模式 / 难度 / 先后手 / 视角 / 速度 / 配色 / 主题 / 风格
-  document.querySelectorAll('[data-mode]').forEach((btn) => {
+  // 模式 / 难度 / 先后手 / 视角 / 速度 / 配色 / 主题 / 风格（严格限定为 button，避免匹配 <html> 上的 data-* 属性导致棋盘点击冒泡取消动画！）
+  document.querySelectorAll('button[data-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const m = btn.getAttribute('data-mode');
       if (m === state.mode) return;
@@ -1958,9 +1958,11 @@ function bindEvents() {
     });
   });
 
-  document.querySelectorAll('[data-level]').forEach((btn) => {
+  document.querySelectorAll('button[data-level]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.level = btn.getAttribute('data-level');
+      const lv = btn.getAttribute('data-level');
+      if (lv === state.level) return;
+      state.level = lv;
       saveSettings();
       syncActiveButtons();
       if (state.animating) {
@@ -1971,7 +1973,7 @@ function bindEvents() {
     });
   });
 
-  document.querySelectorAll('[data-human]').forEach((btn) => {
+  document.querySelectorAll('button[data-human]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const hp = Number(btn.getAttribute('data-human'));
       if (hp === state.humanPlayer) return;
@@ -1983,18 +1985,22 @@ function bindEvents() {
     });
   });
 
-  document.querySelectorAll('[data-view]').forEach((btn) => {
+  document.querySelectorAll('button[data-view]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.boardView = btn.getAttribute('data-view');
+      const view = btn.getAttribute('data-view');
+      if (view === state.boardView) return;
+      state.boardView = view;
       saveSettings();
       applyViewChange();
       showToast(state.boardView === 'auto' ? '视角：🧑 我方自动在下' : isViewFlipped() ? '视角：后手在下' : '视角：先手在下');
     });
   });
 
-  document.querySelectorAll('[data-speed]').forEach((btn) => {
+  document.querySelectorAll('button[data-speed]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.speed = Number(btn.getAttribute('data-speed'));
+      const spd = Number(btn.getAttribute('data-speed'));
+      if (spd === state.speed) return;
+      state.speed = spd;
       saveSettings();
       applyVisualAttrs();
       syncActiveButtons();
@@ -2002,9 +2008,11 @@ function bindEvents() {
     });
   });
 
-  document.querySelectorAll('[data-palette]').forEach((btn) => {
+  document.querySelectorAll('button[data-palette]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.palette = btn.getAttribute('data-palette');
+      const nextPalette = btn.getAttribute('data-palette');
+      if (nextPalette === state.palette) return;
+      state.palette = nextPalette;
       saveSettings();
       const wasAnimating = state.animating;
       if (wasAnimating) {
@@ -2022,18 +2030,22 @@ function bindEvents() {
     });
   });
 
-  document.querySelectorAll('[data-board]').forEach((btn) => {
+  document.querySelectorAll('button[data-board]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.boardTheme = btn.getAttribute('data-board');
+      const nextBoard = btn.getAttribute('data-board');
+      if (nextBoard === state.boardTheme) return;
+      state.boardTheme = nextBoard;
       saveSettings();
       applyVisualAttrs();
       syncActiveButtons();
     });
   });
 
-  document.querySelectorAll('[data-piece-style]').forEach((btn) => {
+  document.querySelectorAll('button[data-piece-style]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.pieceStyle = btn.getAttribute('data-piece-style');
+      const nextStyle = btn.getAttribute('data-piece-style');
+      if (nextStyle === state.pieceStyle) return;
+      state.pieceStyle = nextStyle;
       saveSettings();
       const wasAnimating = state.animating;
       if (wasAnimating) {
@@ -2052,7 +2064,7 @@ function bindEvents() {
   });
 
   // 关闭弹窗按钮与遮罩点击
-  document.querySelectorAll('[data-close]').forEach((btn) => {
+  document.querySelectorAll('button[data-close]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.getAttribute('data-close')));
   });
   document.querySelectorAll('.modal-backdrop').forEach((bg) => {
