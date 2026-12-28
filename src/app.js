@@ -1,5 +1,5 @@
 /**
- * 苹果棋 — 主状态机、SVG/Canvas 四阶段慢动作动画与 UI 控制器
+ * 小苹果魔法棋 — 主状态机、SVG/Canvas 四阶段慢动作动画与 UI 控制器
  */
 
 import {
@@ -17,14 +17,14 @@ import {
   getGameOutcome,
   chooseAIMove,
   runSelfCheck,
-} from './engine.js?v=20261228a';
-import { sound } from './audio.js?v=20261228a';
+} from './engine.js?v=20261228b';
+import { sound } from './audio.js?v=20261228b';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_PAD = 72;
 const BOARD_STEP = (600 - BOARD_PAD * 2) / (BOARD_SIZE - 1); // 114
 const PIECE_R = 36;
-const STORAGE_KEY_SETTINGS = 'tjc_settings_v1';
+const STORAGE_KEY_SETTINGS = 'pingguo_settings_v2';
 const STORAGE_KEY_BADGES = 'tjc_badges_v1';
 
 const PALETTE_META = {
@@ -920,8 +920,8 @@ function shakeBoard(heavy = false) {
 
 async function runSmoothFlip(r, c, opp, mover, token, speed) {
   const oldEl = pieceElements.get(keyRC(r, c));
-  const compressMs = Math.max(70, Math.round(135 / speed));
-  const expandMs = Math.max(90, Math.round(175 / speed));
+  const compressMs = Math.max(90, Math.round(200 / speed));
+  const expandMs = Math.max(110, Math.round(240 / speed));
 
   // 第一段：scaleX 1.0 → 0.02（精确中心点翻折至侧边）
   if (oldEl) {
@@ -933,7 +933,7 @@ async function runSmoothFlip(r, c, opp, mover, token, speed) {
         const start = performance.now();
         const step = (now) => {
           if (token !== state.animToken) { resolve(false); return; }
-          const t = Math.min(1, (now - start) / compressMs);
+          const t = Math.max(0, Math.min(1, (now - start) / compressMs));
           const ease = t * t;
           const sx = Math.max(0.02, 1 - ease * 0.98);
           const sy = 1 + ease * 0.16;
@@ -966,7 +966,7 @@ async function runSmoothFlip(r, c, opp, mover, token, speed) {
       const start = performance.now();
       const step = (now) => {
         if (token !== state.animToken) { resolve(false); return; }
-        const t = Math.min(1, (now - start) / expandMs);
+        const t = Math.max(0, Math.min(1, (now - start) / expandMs));
         // 轻微过冲回弹曲线
         const sx = t < 0.65
           ? 0.02 + (t / 0.65) * 1.14
@@ -1147,6 +1147,30 @@ function buildJoyPraise(mover, result, prevCounts, nextCounts) {
   return { text: `🥢 精准夹击！${actor}稳稳吃子！`, tier: 1 };
 }
 
+function spawnSlideSparkle(svgX, svgY, mover) {
+  if (!dom.fxCanvas) return;
+  const speed = state.speed || 0.65;
+  const rect = dom.fxCanvas.getBoundingClientRect();
+  const cx = (svgX / 600) * rect.width;
+  const cy = (svgY / 600) * rect.height;
+  const mainColor = (PALETTE_META[state.palette] || PALETTE_META.classic).particle[mover];
+  fxParticles.push({
+    x: cx + (Math.random() - 0.5) * 10,
+    y: cy + (Math.random() - 0.5) * 10,
+    vx: (Math.random() - 0.5) * 0.7,
+    vy: (Math.random() - 0.5) * 0.7,
+    gravity: 0,
+    rot: Math.random() * Math.PI,
+    vrot: 0.15,
+    size: 4 + Math.random() * 4,
+    color: Math.random() < 0.5 ? '#fff8cc' : mainColor,
+    life: 0.9,
+    decay: 0.045 * speed,
+    shape: 'star',
+  });
+  ensureFxLoop();
+}
+
 // ==================== 四阶段慢动作逐波递增炫酷演出（双方平等） ====================
 
 async function animateMoveAndWaves(result, token) {
@@ -1157,20 +1181,34 @@ async function animateMoveAndWaves(result, token) {
   const [fr, fc] = result.from;
   const [tr, tc] = result.to;
 
-  // 阶段 1：沿真实路径滑行（260~420ms ÷ speed）
+  // 阶段 1：沿真实路径滑行（380~590ms ÷ speed，带闪烁星光尾迹）
   const distSteps = Math.max(1, Math.max(Math.abs(tr - fr), Math.abs(tc - fc)));
-  const slideBase = Math.min(420, 260 + (distSteps - 1) * 53);
+  const slideBase = Math.min(590, 380 + (distSteps - 1) * 70);
   const slideMs = Math.round(slideBase / speed);
 
   const pieceEl = pieceElements.get(keyRC(fr, fc));
   const startPt = nodeXY(fr, fc);
   const endPt = nodeXY(tr, tc);
 
+  // 滑行路径柔和轨迹光带
+  let trailLine = null;
+  if (dom.fxArcsLayer) {
+    trailLine = svgEl('line', {
+      x1: startPt.x,
+      y1: startPt.y,
+      x2: startPt.x,
+      y2: startPt.y,
+      class: 'preview-arc',
+    });
+    dom.fxArcsLayer.appendChild(trailLine);
+  }
+
   sound.playSlide();
   if (pieceEl) {
     pieceEl.classList.remove('selected');
     dom.piecesLayer.appendChild(pieceEl);
 
+    let lastSpark = 0;
     await new Promise((resolve) => {
       const startTime = performance.now();
       const step = (now) => {
@@ -1178,11 +1216,19 @@ async function animateMoveAndWaves(result, token) {
           resolve(false);
           return;
         }
-        const t = Math.min(1, (now - startTime) / slideMs);
+        const t = Math.max(0, Math.min(1, (now - startTime) / slideMs));
         const ease = 1 - Math.pow(1 - t, 3);
         const x = startPt.x + (endPt.x - startPt.x) * ease;
         const y = startPt.y + (endPt.y - startPt.y) * ease;
         pieceEl.setAttribute('transform', `translate(${x}, ${y})`);
+        if (trailLine) {
+          trailLine.setAttribute('x2', x);
+          trailLine.setAttribute('y2', y);
+        }
+        if (now - lastSpark >= 24) {
+          lastSpark = now;
+          spawnSlideSparkle(x, y, mover);
+        }
         if (t < 1) {
           requestAnimationFrame(step);
         } else {
@@ -1191,6 +1237,7 @@ async function animateMoveAndWaves(result, token) {
       };
       requestAnimationFrame(step);
     });
+    if (trailLine && trailLine.parentNode) trailLine.parentNode.removeChild(trailLine);
     if (token !== state.animToken) return false;
 
     pieceElements.delete(keyRC(fr, fc));
@@ -1205,13 +1252,13 @@ async function animateMoveAndWaves(result, token) {
   const prevCounts = countPieces(state.board);
   state.board = cloneBoard(result.movedBoard);
 
-  // 无吃子：短停顿后结束
+  // 无吃子：保留 150ms ÷ speed 落地弹跳与星光余韵，不显得瞬间跳转
   if (result.waves.length === 0) {
-    return token === state.animToken;
+    return sleepToken(150 / speed, token);
   }
 
-  // 落子后留出短暂缓冲呼吸感，让双方玩家都看清落定位置
-  const okAfterLand = await sleepToken(160 / speed, token);
+  // 落子后留出明显缓冲呼吸感，让玩家看清棋子落定位置
+  const okAfterLand = await sleepToken(220 / speed, token);
   if (!okAfterLand) return false;
 
   // 多波次吃子连环演出：双方完全一致，严格一波一波分开，且每一波兴奋度与情绪递进！
@@ -1232,7 +1279,7 @@ async function animateMoveAndWaves(result, token) {
         dom.statusBanner.textContent = `🔥 ${actor} 触发第 ${waveNum} 波连环蓄力中…`;
 
         // 短暂定格展示上一波翻色结果
-        const okSettle = await sleepToken(240 / speed, token);
+        const okSettle = await sleepToken(280 / speed, token);
         if (!okSettle) return false;
 
         const label = waveNum === 2
@@ -1247,7 +1294,7 @@ async function animateMoveAndWaves(result, token) {
         sound.playChain(waveNum);
 
         // 递进蓄力停顿（与 --anim-scale 同步）
-        const waitMs = Math.min(1120, 760 + (waveNum - 2) * 140) / speed;
+        const waitMs = Math.min(1260, 880 + (waveNum - 2) * 150) / speed;
         const okPause = await sleepToken(waitMs, token);
         if (!okPause) return false;
       } else if (totalWaves > 1) {
@@ -1281,10 +1328,10 @@ async function animateMoveAndWaves(result, token) {
             }
           }
           // 双方同等：波次越高彗星越多越亮
-          const cometDuration = Math.round(300 / speed);
+          const cometDuration = Math.round(360 / speed);
           spawnEnergyComet([sr, sc], [cr, cc], waveNum >= 2 ? '#fff48f' : '#ffe066', cometDuration);
           if (waveNum >= 2) {
-            spawnEnergyComet([sr, sc], [cr, cc], '#ff9248', Math.round(390 / speed));
+            spawnEnergyComet([sr, sc], [cr, cc], '#ff9248', Math.round(460 / speed));
           }
         }
         if (item.types.includes('夹')) unlockBadge('sandwich');
@@ -1293,8 +1340,8 @@ async function animateMoveAndWaves(result, token) {
       }
       if (wIdx >= 1) unlockBadge('chain');
 
-      // 缓和充裕的锁敌时间，随着连环波次递增加长蓄力感
-      const lockMs = (560 + (waveNum - 1) * 110) / speed;
+      // 充裕清晰的锁敌蓄力时间（0.65× 下约 1.1 秒），看清是谁吃谁
+      const lockMs = (720 + (waveNum - 1) * 140) / speed;
       const okLock = await sleepToken(lockMs, token);
       if (!okLock) return false;
 
@@ -1309,13 +1356,13 @@ async function animateMoveAndWaves(result, token) {
         spawnImpactFx(cr, cc, item.types.join('·'), mover, waveNum + (waveNum >= 2 ? 1 : 0));
         sound.playFlip(i, waveNum);
 
-        // 稍微放缓单枚翻转，让每一颗棋子的变身都清晰悦目
-        const flipSpeed = speed * (waveNum >= 2 ? 0.9 : 0.95);
+        // 放缓单枚翻转，让每一颗棋子的变身都清晰悦目
+        const flipSpeed = speed * (waveNum >= 2 ? 0.88 : 0.92);
         const okFlip = await runSmoothFlip(cr, cc, opp, mover, token, flipSpeed);
         if (!okFlip) return false;
 
         // 同一波次多颗棋子之间留出清晰节奏停顿
-        const gapMs = (wave.items.length > 1 ? 180 : 130) / speed;
+        const gapMs = (wave.items.length > 1 ? 220 : 160) / speed;
         const okStep = await sleepToken(gapMs, token);
         if (!okStep) return false;
       }
@@ -1324,7 +1371,7 @@ async function animateMoveAndWaves(result, token) {
 
       // 每波收尾缓冲：若是连环中间波，短停顿再进入下一波
       if (wIdx < totalWaves - 1) {
-        const okWaveGap = await sleepToken(130 / speed, token);
+        const okWaveGap = await sleepToken(160 / speed, token);
         if (!okWaveGap) return false;
       }
     }
@@ -1338,9 +1385,9 @@ async function animateMoveAndWaves(result, token) {
     triggerJoyHops(mover);
     spawnChainRipple([[tr, tc]], mover, Math.max(2, totalWaves + 1));
     if (totalWaves >= 2 || result.totalCaptured >= 2) {
-      spawnMiniSparkles(24);
+      spawnMiniSparkles(26);
     }
-    const lingerMs = (totalWaves >= 2 || result.totalCaptured >= 2 ? 520 : 380) / speed;
+    const lingerMs = (totalWaves >= 2 || result.totalCaptured >= 2 ? 620 : 480) / speed;
     const okAfterglow = await sleepToken(lingerMs, token);
     if (!okAfterglow) return false;
   } finally {
@@ -1507,7 +1554,7 @@ async function handleGameOver(outcome, token = state.animToken) {
         spawnChainRipple(winners.slice(0, 4), outcome.winner, 3);
       }
       const winToast = state.mode === 'ai'
-        ? `🏆 太棒了！你击败电脑大获全胜！`
+        ? `🍎 小苹果太棒了！课间大捷，击败电脑！`
         : `🏆 太棒了！${playerName(outcome.winner)}大获全胜！`;
       dom.statusBanner.textContent = winToast;
       showToast(winToast);
@@ -1549,18 +1596,20 @@ async function handleGameOver(outcome, token = state.animToken) {
     titleEl.textContent = '旗鼓相当，平局！';
     msgEl.textContent = '双方势均力敌，达成友好平手。再来一局试试新策略吧！';
   } else if (state.mode === 'ai' && outcome.winner !== state.humanPlayer) {
-    emojiEl.textContent = '🌱';
-    titleEl.textContent = `${playerName(outcome.winner)}获胜`;
-    msgEl.textContent = '差一点点就赢啦！记住“夹、挑、串”和连环时机，下一局一定能翻盘！';
+    emojiEl.textContent = '🍎';
+    titleEl.textContent = `${playerName(outcome.winner)}本局险胜`;
+    msgEl.textContent = '小苹果别灰心，写会儿作业放松一下，下局记住“夹、挑、串”一定能翻盘！';
   } else {
     const reasonText = outcome.reason === 'blocked'
       ? '对方已无路可走（绝杀困毙）'
       : outcome.reason === 'score_limit'
         ? '达到回合上限，按子数胜出'
         : '成功转化对方全部棋子';
-    emojiEl.textContent = '🏆';
-    titleEl.textContent = `${playerName(outcome.winner)}大获全胜！`;
-    msgEl.textContent = `${reasonText}！比分 ${outcome.counts[P1]} : ${outcome.counts[P2]}。`;
+    emojiEl.textContent = '🍎';
+    titleEl.textContent = state.mode === 'ai'
+      ? `小苹果大获全胜！`
+      : `${playerName(outcome.winner)}大获全胜！`;
+    msgEl.textContent = `${reasonText}！比分 ${outcome.counts[P1]} : ${outcome.counts[P2]}，课间能量满满！`;
   }
 
   openModal('modal-result');
