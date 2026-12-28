@@ -1,7 +1,8 @@
-/* 和尚棋 — 零依赖 CSS 变量主题与三端视口锁定响应式样式 */
+/* 苹果棋 — 零依赖 CSS 变量主题与三端视口锁定响应式样式 */
 
 :root {
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --anim-scale: 1;
   --radius-xl: 20px;
   --radius-lg: 14px;
   --radius-md: 10px;
@@ -605,7 +606,7 @@ button:focus-visible, select:focus-visible {
 }
 
 .chain-callout.show {
-  animation: chainPop 1050ms cubic-bezier(0.16, 1.32, 0.34, 1) forwards;
+  animation: chainPop calc(920ms * var(--anim-scale)) cubic-bezier(0.16, 1.32, 0.34, 1) forwards;
 }
 
 .combo-vignette {
@@ -619,12 +620,12 @@ button:focus-visible, select:focus-visible {
 }
 
 .combo-vignette.pulse-w2 {
-  animation: comboVignettePulse 950ms ease-out forwards;
+  animation: comboVignettePulse calc(850ms * var(--anim-scale)) ease-out forwards;
 }
 
 .combo-vignette.pulse-w3 {
   box-shadow: inset 0 0 85px rgba(255, 112, 24, 0.82), inset 0 0 28px rgba(255, 245, 160, 0.85);
-  animation: comboVignettePulse 1150ms ease-out forwards;
+  animation: comboVignettePulse calc(1020ms * var(--anim-scale)) ease-out forwards;
 }
 
 /* ==================== SVG 棋盘与棋子动效 ==================== */
@@ -709,15 +710,15 @@ button:focus-visible, select:focus-visible {
 }
 
 .piece-group.placed .piece-body {
-  animation: pieceBounce 260ms cubic-bezier(0.2, 1.55, 0.35, 1);
+  animation: pieceBounce calc(230ms * var(--anim-scale)) cubic-bezier(0.2, 1.55, 0.35, 1);
 }
 
 .piece-group.attacker-charge .piece-body {
-  animation: attackerCharge 440ms cubic-bezier(0.2, 1.35, 0.4, 1);
+  animation: attackerCharge calc(380ms * var(--anim-scale)) cubic-bezier(0.2, 1.35, 0.4, 1);
 }
 
 .piece-group.hop .piece-body {
-  animation: pieceHop 520ms cubic-bezier(0.22, 1.35, 0.38, 1);
+  animation: pieceHop calc(440ms * var(--anim-scale)) cubic-bezier(0.22, 1.35, 0.38, 1);
 }
 
 .piece-shadow {
@@ -784,7 +785,7 @@ button:focus-visible, select:focus-visible {
   fill: #ffffff;
   pointer-events: none;
   transform-origin: 0 0;
-  animation: flashFade 260ms ease-out forwards;
+  animation: flashFade calc(240ms * var(--anim-scale)) ease-out forwards;
 }
 
 .float-popup {
@@ -797,7 +798,7 @@ button:focus-visible, select:focus-visible {
   text-anchor: middle;
   dominant-baseline: central;
   pointer-events: none;
-  animation: floatUp 720ms cubic-bezier(0.18, 1.35, 0.35, 1) forwards;
+  animation: floatUp calc(660ms * var(--anim-scale)) cubic-bezier(0.18, 1.35, 0.35, 1) forwards;
 }
 
 .type-badge-bg {
