@@ -1,5 +1,5 @@
 /**
- * 和尚棋 — 主状态机、SVG/Canvas 四阶段慢动作动画与 UI 控制器
+ * 苹果棋 — 主状态机、SVG/Canvas 四阶段慢动作动画与 UI 控制器
  */
 
 import {
@@ -17,8 +17,8 @@ import {
   getGameOutcome,
   chooseAIMove,
   runSelfCheck,
-} from './engine.js?v=20261227d';
-import { sound } from './audio.js?v=20261227d';
+} from './engine.js?v=20261228a';
+import { sound } from './audio.js?v=20261228a';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_PAD = 72;
@@ -67,6 +67,8 @@ const state = {
   minPiecesThisGame: { [P1]: 5, [P2]: 5 },
   badges: {},
   animating: false,
+  animatingHasCapture: false,
+  animatingMover: P1,
   aiThinking: false,
   animToken: 0,
   pendingCommitBoard: null,
@@ -233,6 +235,7 @@ function cancelAsync({ commitPending = false } = {}) {
   state.pendingCommitTurn = null;
   state.pendingCommitPlies = null;
   state.animating = false;
+  state.animatingHasCapture = false;
   state.aiThinking = false;
   if (dom.boardWrapper) dom.boardWrapper.classList.remove('chain-active');
   if (dom.fxArcsLayer) dom.fxArcsLayer.innerHTML = '';
@@ -331,6 +334,7 @@ function ensureFxLoop() {
 
 function spawnCaptureBurst(r, c, mover, waveIndex = 1) {
   if (!dom.fxCanvas) return;
+  const speed = state.speed || 0.65;
   const rect = dom.fxCanvas.getBoundingClientRect();
   const pt = nodeXY(r, c);
   const cx = (pt.x / 600) * rect.width;
@@ -350,25 +354,25 @@ function spawnCaptureBurst(r, c, mover, waveIndex = 1) {
     size: rect.width * 0.068,
     color: mainColor,
     life: 1,
-    decay: 0.045,
+    decay: 0.042 * speed,
     shape: 'ring',
   });
 
   for (let i = 0; i < count; i++) {
     const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
-    const speed = 1.6 + Math.random() * 3.4 + (waveIndex - 1) * 0.4;
+    const pSpd = 1.6 + Math.random() * 3.4 + (waveIndex - 1) * 0.4;
     fxParticles.push({
       x: cx,
       y: cy,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
+      vx: Math.cos(angle) * pSpd,
+      vy: Math.sin(angle) * pSpd,
       gravity: 0.05,
       rot: Math.random() * Math.PI,
       vrot: (Math.random() - 0.5) * 0.2,
       size: 5 + Math.random() * 5,
       color: palette[i % palette.length],
       life: 1,
-      decay: 0.025 + Math.random() * 0.018,
+      decay: (0.024 + Math.random() * 0.016) * speed,
       shape: 'star',
     });
   }
@@ -867,9 +871,10 @@ function spawnImpactFx(r, c, labelText, mover, waveIndex = 1) {
 
   const layer = dom.popupsLayer || dom.fxArcsLayer;
   layer.appendChild(fxWrap);
+  const removeAfter = Math.round(720 / (state.speed || 0.65));
   setTimeout(() => {
     if (fxWrap.parentNode) fxWrap.parentNode.removeChild(fxWrap);
-  }, 850);
+  }, removeAfter);
 
   // 双方一视同仁的高能粒子爆发（随波次递增强度）
   spawnCaptureBurst(r, c, mover, waveIndex + 1);
@@ -915,8 +920,8 @@ function shakeBoard(heavy = false) {
 
 async function runSmoothFlip(r, c, opp, mover, token, speed) {
   const oldEl = pieceElements.get(keyRC(r, c));
-  const compressMs = Math.max(85, Math.round(145 / speed));
-  const expandMs = Math.max(105, Math.round(185 / speed));
+  const compressMs = Math.max(70, Math.round(135 / speed));
+  const expandMs = Math.max(90, Math.round(175 / speed));
 
   // 第一段：scaleX 1.0 → 0.02（精确中心点翻折至侧边）
   if (oldEl) {
@@ -985,6 +990,7 @@ async function runSmoothFlip(r, c, opp, mover, token, speed) {
 
 function triggerCallout(text, waveNumber = 2) {
   if (!dom.chainCallout) return;
+  const speed = state.speed || 0.65;
   dom.chainCallout.textContent = text;
   dom.chainCallout.classList.remove('show', 'level-3');
   if (waveNumber >= 3) dom.chainCallout.classList.add('level-3');
@@ -993,7 +999,7 @@ function triggerCallout(text, waveNumber = 2) {
   if (calloutTimer) clearTimeout(calloutTimer);
   calloutTimer = setTimeout(() => {
     dom.chainCallout.classList.remove('show', 'level-3');
-  }, 1100);
+  }, Math.round(980 / speed));
 
   if (dom.comboVignette) {
     dom.comboVignette.classList.remove('pulse-w2', 'pulse-w3');
@@ -1004,6 +1010,7 @@ function triggerCallout(text, waveNumber = 2) {
 
 function spawnChainRipple(triggers, mover, waveIndex = 2) {
   if (!dom.fxCanvas) return;
+  const speed = state.speed || 0.65;
   const rect = dom.fxCanvas.getBoundingClientRect();
   const mainColor = (PALETTE_META[state.palette] || PALETTE_META.classic).particle[mover];
   const count = Math.min(waveIndex, 4);
@@ -1023,7 +1030,7 @@ function spawnChainRipple(triggers, mover, waveIndex = 2) {
         size: rect.width * (0.08 + rIdx * 0.045),
         color: rIdx % 2 === 0 ? '#ffe566' : mainColor,
         life: 1,
-        decay: 0.022 + rIdx * 0.004,
+        decay: (0.022 + rIdx * 0.004) * speed,
         shape: 'ring',
       });
     }
@@ -1041,7 +1048,7 @@ function spawnChainRipple(triggers, mover, waveIndex = 2) {
         size: 5 + Math.random() * 4.5,
         color: s % 2 === 0 ? '#fff6bd' : mainColor,
         life: 1.05,
-        decay: 0.018 + Math.random() * 0.01,
+        decay: (0.018 + Math.random() * 0.01) * speed,
         shape: 'star',
       });
     }
@@ -1051,6 +1058,7 @@ function spawnChainRipple(triggers, mover, waveIndex = 2) {
 
 function spawnLandingPulse(r, c, mover) {
   if (!dom.fxCanvas) return;
+  const speed = state.speed || 0.65;
   const rect = dom.fxCanvas.getBoundingClientRect();
   const pt = nodeXY(r, c);
   const cx = (pt.x / 600) * rect.width;
@@ -1067,7 +1075,7 @@ function spawnLandingPulse(r, c, mover) {
     size: rect.width * 0.06,
     color: mainColor,
     life: 0.9,
-    decay: 0.04,
+    decay: 0.04 * speed,
     shape: 'ring',
   });
   ensureFxLoop();
@@ -1088,6 +1096,7 @@ function triggerJoyHops(mover) {
 
 function spawnMiniSparkles(count = 26) {
   if (!dom.fxCanvas) return;
+  const speed = state.speed || 0.65;
   const rect = dom.fxCanvas.getBoundingClientRect();
   const colors = ['#ffe066', '#ff9f43', '#ff6b6b', '#54b4ff', '#ffffff'];
   for (let i = 0; i < count; i++) {
@@ -1102,7 +1111,7 @@ function spawnMiniSparkles(count = 26) {
       size: 5 + Math.random() * 5,
       color: colors[i % colors.length],
       life: 1.1,
-      decay: 0.015 + Math.random() * 0.008,
+      decay: (0.015 + Math.random() * 0.008) * speed,
       shape: i % 3 === 0 ? 'confetti' : 'star',
     });
   }
@@ -1148,9 +1157,9 @@ async function animateMoveAndWaves(result, token) {
   const [fr, fc] = result.from;
   const [tr, tc] = result.to;
 
-  // 阶段 1：沿真实路径滑行（240~440ms ÷ speed）
+  // 阶段 1：沿真实路径滑行（260~420ms ÷ speed）
   const distSteps = Math.max(1, Math.max(Math.abs(tr - fr), Math.abs(tc - fc)));
-  const slideBase = Math.min(440, 240 + distSteps * 55);
+  const slideBase = Math.min(420, 260 + (distSteps - 1) * 53);
   const slideMs = Math.round(slideBase / speed);
 
   const pieceEl = pieceElements.get(keyRC(fr, fc));
@@ -1202,7 +1211,7 @@ async function animateMoveAndWaves(result, token) {
   }
 
   // 落子后留出短暂缓冲呼吸感，让双方玩家都看清落定位置
-  const okAfterLand = await sleepToken(280 / speed, token);
+  const okAfterLand = await sleepToken(160 / speed, token);
   if (!okAfterLand) return false;
 
   // 多波次吃子连环演出：双方完全一致，严格一波一波分开，且每一波兴奋度与情绪递进！
@@ -1222,8 +1231,8 @@ async function animateMoveAndWaves(result, token) {
         dom.fxArcsLayer.innerHTML = '';
         dom.statusBanner.textContent = `🔥 ${actor} 触发第 ${waveNum} 波连环蓄力中…`;
 
-        // 先让上一波新转化的棋子稳稳停顿展示 440ms，看清“谁变身了”
-        const okSettle = await sleepToken(440 / speed, token);
+        // 短暂定格展示上一波翻色结果
+        const okSettle = await sleepToken(240 / speed, token);
         if (!okSettle) return false;
 
         const label = waveNum === 2
@@ -1237,8 +1246,8 @@ async function animateMoveAndWaves(result, token) {
         if (waveNum >= 3) spawnMiniSparkles(28);
         sound.playChain(waveNum);
 
-        // 递进蓄力停顿（波次越高越期待、越震撼）
-        const waitMs = Math.min(1320, 940 + (waveNum - 2) * 190) / speed;
+        // 递进蓄力停顿（与 --anim-scale 同步）
+        const waitMs = Math.min(1120, 760 + (waveNum - 2) * 140) / speed;
         const okPause = await sleepToken(waitMs, token);
         if (!okPause) return false;
       } else if (totalWaves > 1) {
@@ -1272,10 +1281,10 @@ async function animateMoveAndWaves(result, token) {
             }
           }
           // 双方同等：波次越高彗星越多越亮
-          const cometDuration = Math.round(350 / speed);
+          const cometDuration = Math.round(300 / speed);
           spawnEnergyComet([sr, sc], [cr, cc], waveNum >= 2 ? '#fff48f' : '#ffe066', cometDuration);
           if (waveNum >= 2) {
-            spawnEnergyComet([sr, sc], [cr, cc], '#ff9248', Math.round(450 / speed));
+            spawnEnergyComet([sr, sc], [cr, cc], '#ff9248', Math.round(390 / speed));
           }
         }
         if (item.types.includes('夹')) unlockBadge('sandwich');
@@ -1285,7 +1294,7 @@ async function animateMoveAndWaves(result, token) {
       if (wIdx >= 1) unlockBadge('chain');
 
       // 缓和充裕的锁敌时间，随着连环波次递增加长蓄力感
-      const lockMs = (720 + (waveNum - 1) * 140) / speed;
+      const lockMs = (560 + (waveNum - 1) * 110) / speed;
       const okLock = await sleepToken(lockMs, token);
       if (!okLock) return false;
 
@@ -1306,16 +1315,16 @@ async function animateMoveAndWaves(result, token) {
         if (!okFlip) return false;
 
         // 同一波次多颗棋子之间留出清晰节奏停顿
-        const gapMs = (wave.items.length > 1 ? 270 : 190) / speed;
+        const gapMs = (wave.items.length > 1 ? 180 : 130) / speed;
         const okStep = await sleepToken(gapMs, token);
         if (!okStep) return false;
       }
 
       dom.fxArcsLayer.innerHTML = '';
 
-      // 每波收尾缓冲：若是连环中间波，停顿一下再进入下一波
+      // 每波收尾缓冲：若是连环中间波，短停顿再进入下一波
       if (wIdx < totalWaves - 1) {
-        const okWaveGap = await sleepToken(240 / speed, token);
+        const okWaveGap = await sleepToken(130 / speed, token);
         if (!okWaveGap) return false;
       }
     }
@@ -1331,7 +1340,7 @@ async function animateMoveAndWaves(result, token) {
     if (totalWaves >= 2 || result.totalCaptured >= 2) {
       spawnMiniSparkles(24);
     }
-    const lingerMs = (totalWaves >= 2 || result.totalCaptured >= 2 ? 640 : 460) / speed;
+    const lingerMs = (totalWaves >= 2 || result.totalCaptured >= 2 ? 520 : 380) / speed;
     const okAfterglow = await sleepToken(lingerMs, token);
     if (!okAfterglow) return false;
   } finally {
@@ -1369,6 +1378,8 @@ async function executeMove(move) {
   state.pendingCommitTurn = nextTurn;
   state.pendingCommitPlies = nextPlies;
   state.animating = true;
+  state.animatingHasCapture = result.totalCaptured > 0;
+  state.animatingMover = mover;
   state.aiThinking = false;
   const token = ++state.animToken;
   updateHUD();
@@ -1384,6 +1395,7 @@ async function executeMove(move) {
   state.pendingCommitTurn = null;
   state.pendingCommitPlies = null;
   state.animating = false;
+  state.animatingHasCapture = false;
 
   await finishTurnFromState(token, { justCaptured: result.totalCaptured > 0 });
 }
@@ -1401,7 +1413,9 @@ async function finishTurnFromState(token = state.animToken, { justCaptured = fal
     return;
   }
 
-  maybeTriggerAI(justCaptured ? 650 : 280);
+  const speed = state.speed || 0.65;
+  const delay = Math.round((justCaptured ? 480 : 210) / speed);
+  maybeTriggerAI(delay);
 }
 
 function maybeTriggerAI(thinkDelayMs = 280) {
@@ -1498,8 +1512,10 @@ async function handleGameOver(outcome, token = state.animToken) {
       dom.statusBanner.textContent = winToast;
       showToast(winToast);
 
-      // 第一段欣赏（700ms）后再次全屏放礼花 + 全员跳跃欢呼！
-      const okStage1 = await sleepToken(700, token);
+      const celeScale = 1 / Math.min(1.4, Math.sqrt(state.speed || 0.65));
+
+      // 第一段欣赏后再次全屏放礼花 + 全员跳跃欢呼！
+      const okStage1 = await sleepToken(620 * celeScale, token);
       if (!okStage1 || !state.outcome) {
         if (dom.boardWrapper) dom.boardWrapper.classList.remove('chain-active');
         if (dom.fxArcsLayer) dom.fxArcsLayer.innerHTML = '';
@@ -1510,8 +1526,8 @@ async function handleGameOver(outcome, token = state.animToken) {
       spawnMiniSparkles(32);
       sound.playPraise(2);
 
-      // 第二段欣赏（850ms）后再稳稳弹出胜利奖杯弹窗
-      const okStage2 = await sleepToken(850, token);
+      // 第二段欣赏后再稳稳弹出胜利奖杯弹窗
+      const okStage2 = await sleepToken(760 * celeScale, token);
       if (dom.boardWrapper) dom.boardWrapper.classList.remove('chain-active');
       if (dom.fxArcsLayer) dom.fxArcsLayer.innerHTML = '';
       if (!okStage2 || !state.outcome) return;
@@ -1674,6 +1690,7 @@ function applyVisualAttrs() {
   root.setAttribute('data-board', state.boardTheme);
   root.setAttribute('data-palette', state.palette);
   root.setAttribute('data-piece-style', state.pieceStyle);
+  root.style.setProperty('--anim-scale', (1 / (state.speed || 0.65)).toFixed(3));
   dom.app.classList.toggle('focus-mode', state.focusMode);
   setTimeout(resizeFxCanvas, 240);
 }
@@ -1785,7 +1802,9 @@ function updateHUD() {
   } else if (state.aiThinking) {
     dom.statusBanner.textContent = `${playerFullLabel(state.turn)}正在思考`;
   } else if (state.animating) {
-    dom.statusBanner.textContent = '✨ 连环转化演绎中…';
+    dom.statusBanner.textContent = state.animatingHasCapture
+      ? `✨ ${playerFullLabel(state.animatingMover)} 连环转化演绎中…`
+      : `✨ ${playerFullLabel(state.animatingMover)} 落子中…`;
   } else {
     dom.statusBanner.textContent = `轮到 ${playerFullLabel(state.turn)} 落子`;
   }
@@ -1928,6 +1947,7 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       state.speed = Number(btn.getAttribute('data-speed'));
       saveSettings();
+      applyVisualAttrs();
       syncActiveButtons();
       showToast(`动画速度：${state.speed}×`);
     });
